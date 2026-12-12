@@ -8,6 +8,7 @@ import {
   SECTION_DRAFT_SYSTEM_PROMPT,
 } from "@/lib/anthropic";
 import { describeAiError } from "@/lib/aiJobs";
+import { aiDrafts, tooManyRequests } from "@/lib/limits";
 import { buildPlanText } from "@/lib/planText";
 import {
   STEPS,
@@ -92,6 +93,9 @@ export async function POST(req: NextRequest) {
     if (!field) {
       return NextResponse.json({ error: "Unknown question." }, { status: 400 });
     }
+    // Counted only now that the request is about to reach the AI.
+    const allowed = aiDrafts.take(session.user.id);
+    if (!allowed.ok) return tooManyRequests("AI drafts", allowed);
     try {
       const msg = await client.messages.create({
         model: MODEL,
@@ -157,6 +161,9 @@ export async function POST(req: NextRequest) {
   if (!pending.length) {
     return NextResponse.json({ values: {} });
   }
+
+  const allowed = aiDrafts.take(session.user.id);
+  if (!allowed.ok) return tooManyRequests("AI drafts", allowed);
 
   try {
     const msg = await client.messages.create({

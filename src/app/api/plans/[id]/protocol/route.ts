@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getAnthropic, PROTOCOL_SYSTEM_PROMPT } from "@/lib/anthropic";
 import { describeAiError, generateDocument } from "@/lib/aiJobs";
 import { protocolOutline } from "@/lib/designPrompts";
+import { aiProtocols, tooManyRequests } from "@/lib/limits";
+import type { RateDecision } from "@/lib/rateLimit";
 import { settleStaleJobs, updatePlanData } from "@/lib/planStore";
 import { buildPlanText, protocolFingerprint } from "@/lib/planText";
 import type { PlanData } from "@/lib/steps";
@@ -52,7 +54,12 @@ export async function POST(
 
   // Claim the job and take the plan and review it will be written from in one
   // locked step, so two requests arriving together cannot both start one.
-  const job: { data?: PlanData; refused?: "noReview" | "reviewRunning" } = {};
+  const userId = session.user.id;
+  const job: {
+    data?: PlanData;
+    refused?: "noReview" | "reviewRunning";
+    limited?: RateDecision;
+  } = {};
   const claimed = await updatePlanData(id, (current) => {
     const settled = settleStaleJobs(current, plan.updatedAt);
     if (!settled.summary) {
@@ -66,6 +73,13 @@ export async function POST(
     }
     // A protocol is already being written: don't start a second one.
     if (settled.protocolStatus === "processing") return current;
+    // Counted at the moment a protocol is actually started, so asking again
+    // while one is being written costs nothing.
+    const allowed = aiProtocols.take(userId);
+    if (!allowed.ok) {
+      job.limited = allowed;
+      return current;
+    }
     job.data = settled;
     return {
       ...settled,
@@ -73,10 +87,15 @@ export async function POST(
       protocolError: undefined,
       protocolStartedAt: new Date().toISOString(),
     };
+  }).catch((err) => {
+    // The claim was not saved, so no protocol was started after all.
+    if (job.data) aiProtocols.refund(userId);
+    throw err;
   });
   if (!claimed) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
+  if (job.limited) return tooManyRequests("protocols", job.limited);
   if (job.refused === "noReview") {
     return NextResponse.json(
       { error: "Run the AI review first — the protocol is written from it." },

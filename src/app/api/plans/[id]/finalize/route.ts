@@ -4,6 +4,8 @@ import { prisma } from "@/lib/prisma";
 import { getAnthropic, FINALIZE_SYSTEM_PROMPT } from "@/lib/anthropic";
 import { describeAiError, generateDocument } from "@/lib/aiJobs";
 import { reviewChecklist } from "@/lib/designPrompts";
+import { aiReviews, tooManyRequests } from "@/lib/limits";
+import type { RateDecision } from "@/lib/rateLimit";
 import { settleStaleJobs, updatePlanData } from "@/lib/planStore";
 import { buildPlanText, planFingerprint } from "@/lib/planText";
 import type { PlanData } from "@/lib/steps";
@@ -52,11 +54,19 @@ export async function POST(
 
   // Claim the job and take the plan it will review in one locked step, so two
   // requests arriving together cannot both start a review.
-  const job: { data?: PlanData } = {};
+  const userId = session.user.id;
+  const job: { data?: PlanData; limited?: RateDecision } = {};
   const claimed = await updatePlanData(id, (current) => {
     const settled = settleStaleJobs(current, plan.updatedAt);
     // A review is already running: don't start a second one, just keep waiting.
     if (settled.finalizeStatus === "processing") return current;
+    // Counted at the moment a review is actually started, so asking again
+    // while one is running costs nothing.
+    const allowed = aiReviews.take(userId);
+    if (!allowed.ok) {
+      job.limited = allowed;
+      return current;
+    }
     job.data = settled;
     return {
       ...settled,
@@ -64,10 +74,15 @@ export async function POST(
       finalizeError: undefined,
       finalizeStartedAt: new Date().toISOString(),
     };
+  }).catch((err) => {
+    // The claim was not saved, so no review was started after all.
+    if (job.data) aiReviews.refund(userId);
+    throw err;
   });
   if (!claimed) {
     return NextResponse.json({ error: "Not found." }, { status: 404 });
   }
+  if (job.limited) return tooManyRequests("AI reviews", job.limited);
   if (!job.data) {
     return NextResponse.json({ status: "processing" });
   }

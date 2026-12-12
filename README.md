@@ -187,17 +187,86 @@ runs three kinds of check:
 
 ## Users & administration
 
-- **Sign-in required**: Google, Microsoft (Entra ID), or the built-in admin.
-- **Admin role**: granted automatically to emails in `ADMIN_EMAILS` and to the
-  built-in admin account (`ADMIN_USERNAME` / `ADMIN_PASSWORD`).
-- **Admin dashboard** (`/admin`): list users, block/unblock (single or all),
-  delete (single or all), and view any user's plans and summaries read-only.
+- **Sign-in required**: Google, Microsoft (Entra ID), or the built-in
+  administrator. Each is switched on by its own settings; none is on by default.
+- **Administrators** are the addresses in `ADMIN_EMAILS`, once they sign in with
+  Google or Microsoft, and the built-in administrator, who signs in with
+  `ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD`.
+- **Admin dashboard** (`/admin`): list users and how each one signs in,
+  block/unblock (single or all), delete (single or all), and view any user's
+  plans and summaries read-only.
 - **Blocked users** can still sign in and view plans they already created, but
   cannot create, edit, or finalize new plans.
 
-> **Set `ADMIN_PASSWORD` and `ADMIN_EMAILS` before deploying.** If they are not
-> set, the app falls back to the defaults written in `src/lib/admin.ts`, which
-> anyone who can read this repository knows.
+### How sign-in is protected
+
+- **Nothing has a default.** The built-in administrator exists only while
+  `ADMIN_PASSWORD` is set to a password of your own: at least 12 characters, and
+  not the example password that older versions of this repository carried.
+  Otherwise that sign-in does not exist and the username form is not shown.
+  `ADMIN_EMAILS` is empty unless you set it.
+- **A built-in administrator's session lasts only as long as its password.**
+  Change or remove `ADMIN_PASSWORD` and every session opened with the old one
+  ends at its next request. Restarting or redeploying with the same password
+  signs nobody out.
+- **Wrong passwords are limited** to five from one address in 15 minutes and 30
+  from everywhere together; after that the form says how long to wait. A
+  correct sign-in clears the count for its address. The password is compared in
+  constant time. The price of the overall limit is that someone hammering the
+  form can keep the username sign-in locked for as long as they keep at it;
+  Google and Microsoft sign-in are not affected, which is a reason to set one
+  of them up for yourself as well.
+- **Accounts are not joined by email address.** If an address already has an
+  account through one provider, signing in with the other is refused with an
+  explanation instead of being attached to that account. Each person keeps
+  signing in the way they first did; the admin dashboard shows which way that
+  is.
+- **An address in `ADMIN_EMAILS` becomes an administrator only when the provider
+  vouches for it.** Google does when it reports the address as verified.
+  Microsoft does when `AUTH_MICROSOFT_TENANT` is your own directory's tenant ID
+  (the GUID, not a domain name), or when its token says the address's domain
+  owner is verified.
+  With `AUTH_MICROSOFT_TENANT=common`, or left empty, any Microsoft directory
+  can sign in, and a directory's owner decides what address its accounts
+  report — so name your own tenant if you can. Someone who is already an
+  administrator stays one.
+- **AI requests are limited per user**, administrators included: 40 drafts in
+  10 minutes and 400 a day, 20 reviews an hour and 60 a day, and the same for
+  protocols. Over a limit the wizard says when to try again; asking again while
+  a review or protocol is already running is not counted. These cap what one
+  account can spend, not what the site spends in total: set a monthly spend
+  limit in the Anthropic Console for that.
+
+The limits are counted in the server's memory, which suits the single instance
+SciPlan runs as: they start again when the server restarts, and would need a
+shared store if the app were ever run as several instances. The numbers are in
+`src/lib/limits.ts`.
+
+### Upgrading a site that relied on the old defaults
+
+Earlier versions fell back to an administrator password and address written in
+the source code. If your site never set its own:
+
+1. Set `ADMIN_PASSWORD`, and `ADMIN_EMAILS` if you sign in with Google or
+   Microsoft, in the host's variables **before** deploying this version. If you
+   deploy first, nothing breaks, but the username sign-in stays switched off
+   until the password is set.
+2. Nothing needs doing about sessions opened with the published password.
+   This version ends every built-in administrator session that was not opened
+   with the current `ADMIN_PASSWORD`, so anyone who got in that way is signed
+   out by the upgrade itself, and so are you: sign in again with the new
+   password.
+3. If Microsoft sign-in is on with `AUTH_MICROSOFT_TENANT=common` (or empty),
+   look through `/admin` for administrators you do not recognise, and for
+   anyone shown as signing in with both Google and Microsoft whom you do not
+   expect to. Older versions made an administrator of any Microsoft account
+   that reported a listed address, and attached a second provider to an
+   existing account whenever the addresses matched. Neither is undone by
+   upgrading, and the dashboard deliberately cannot change administrators: set
+   the `role` back to `USER` in the `User` table, and delete the unwanted row
+   from the `Account` table. Then set a new `AUTH_SECRET`. A session opened
+   with Google or Microsoft keeps the role it was opened with, and a new
+   secret signs everyone out so that the corrected roles take effect.
 
 ## Design
 
@@ -227,7 +296,8 @@ cp .env.example .env
 #   - set DATABASE_URL to a local or hosted Postgres
 #   - set AUTH_SECRET (openssl rand -base64 32)
 #   - set ANTHROPIC_API_KEY (from https://console.anthropic.com)
-#   - set ADMIN_PASSWORD to a password of your own
+#   - set ADMIN_PASSWORD to a password of your own, at least 12 characters
+#     (there is no default: without it the username sign-in is switched off)
 #   - optionally set AUTH_GOOGLE_* / AUTH_MICROSOFT_* for OAuth sign-in
 
 # 3. Create the database schema
@@ -241,8 +311,10 @@ npm run dev
 npm test
 ```
 
-Without OAuth credentials you can still sign in with the built-in admin
-account. Without `ANTHROPIC_API_KEY` the wizard, the sample-size calculator and
+Without OAuth credentials you sign in as the built-in administrator, with the
+username `admin` and the `ADMIN_PASSWORD` you set. With neither configured the
+sign-in page says that sign-in has not been set up. Without `ANTHROPIC_API_KEY`
+the wizard, the sample-size calculator and
 the feasibility check all work; the AI draft, review and protocol report that
 AI is not configured.
 
@@ -256,14 +328,31 @@ AI is not configured.
    - `AUTH_SECRET` = a random secret (`openssl rand -base64 32`)
    - `ANTHROPIC_API_KEY` = your Claude API key
    - `ANTHROPIC_MODEL` = `claude-opus-4-8` (optional)
-   - `ADMIN_EMAILS`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`
+   - `ADMIN_PASSWORD` = a password of your own, at least 12 characters
+     (`openssl rand -base64 24`). There is no default: leave it out and nobody
+     can sign in with a username. `ADMIN_USERNAME` is optional (default `admin`).
+   - `ADMIN_EMAILS` = the addresses that should be administrators when they
+     sign in with Google or Microsoft (optional, comma-separated)
    - `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` (optional, for Google sign-in)
    - `AUTH_MICROSOFT_ID` / `AUTH_MICROSOFT_SECRET` / `AUTH_MICROSOFT_TENANT`
-     (optional, for Microsoft sign-in)
+     (optional, for Microsoft sign-in; set the tenant to your own directory's
+     tenant ID rather than `common` if you can)
 5. Configure each OAuth provider's redirect URI to
    `https://YOUR_DOMAIN/api/auth/callback/<google|microsoft-entra-id>`.
 6. Deploy. `railway.json` builds the app and runs `prisma db push` on start to
    sync the schema, then starts Next.js.
+
+Set the variables before the first deploy: at least one way to sign in has to
+be configured, or the sign-in page can only say that sign-in has not been set
+up.
+
+The schema sync on start never deletes data. If a later change to
+`prisma/schema.prisma` would drop a column or a table, the start stops with
+Prisma's warning instead of going ahead, and the previous deployment can be
+restored from Railway while you decide. Apply such a change deliberately, by
+running `npx prisma db push --accept-data-loss` against the production database
+once you have checked what it removes, or by moving the project to Prisma
+migrations.
 
 Railway sets `PORT` automatically; `next start` reads it.
 
@@ -276,10 +365,13 @@ suited to a serverless host that stops the process once the response is sent.
 ```
 prisma/schema.prisma      User / Account / Session / Plan models
 scripts/                  Python scripts that regenerate the statistical reference values
-src/auth.ts               Auth.js config (Google, Microsoft, credentials admin)
+src/auth.ts               Auth.js config (Google, Microsoft, built-in administrator)
 src/auth.config.ts        Edge-safe auth config (used by the middleware)
 src/middleware.ts         Gates every route behind sign-in
-src/lib/admin.ts          Admin emails + credentials-admin settings
+src/lib/admin.ts          Who is an administrator, and how long the built-in one's session lasts
+src/lib/adminPassword.ts  When the built-in administrator is switched on; the password check
+src/lib/rateLimit.ts      In-memory rate limiter
+src/lib/limits.ts         The limits on wrong passwords and on AI requests
 src/lib/steps.ts          The wizard: sections, questions, and which apply to which design
 src/lib/designs.ts        The study designs, their group names and reporting guidelines
 src/lib/stats/            Sample-size, power and feasibility calculations, with their tests

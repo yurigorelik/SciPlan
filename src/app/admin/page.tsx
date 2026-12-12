@@ -21,6 +21,18 @@ function planStatus(data: unknown, updatedAt: Date): { status: ResearchStatus; s
   return { status: "draft", summary };
 }
 
+// How a user signs in, by name. Accounts are not merged across providers, so
+// this is what to tell someone who cannot remember which way they signed up.
+// A user with no linked provider is the built-in administrator.
+function signInMethods(providers: string[]): string[] {
+  const names: Record<string, string> = {
+    google: "Google",
+    "microsoft-entra-id": "Microsoft",
+  };
+  const unique = [...new Set(providers)].map((p) => names[p] ?? p);
+  return unique.length ? unique.sort() : ["a username and password"];
+}
+
 export default async function AdminPage() {
   const session = await getAdminSession();
   if (!session) redirect("/");
@@ -38,6 +50,7 @@ export default async function AdminPage() {
           role: true,
           blocked: true,
           createdAt: true,
+          accounts: { select: { provider: true } },
           plans: {
             orderBy: { updatedAt: "desc" },
             select: { id: true, title: true, updatedAt: true, data: true },
@@ -64,6 +77,7 @@ export default async function AdminPage() {
       role: u.role,
       blocked: u.blocked,
       createdAt: u.createdAt.toISOString(),
+      signIn: signInMethods(u.accounts.map((a) => a.provider)),
       plans: u.plans.map((p) => ({
         id: p.id,
         title: p.title,
