@@ -75,6 +75,188 @@ body {
   @apply whitespace-pre-wrap text-sm leading-relaxed text-slate-700;
 }
 
+/* ── The journey ─────────────────────────────────────────────────────────────
+   Planning a study is laid out as a route with eight stops. Each stop has its
+   own colour, set here as five variables on a wrapper and read through the
+   `step-*` colours in tailwind.config.ts.
+
+   The seven hues are spaced so that neighbouring stops stay apart for readers
+   with a colour-vision deficiency, and they keep clear of the colours that
+   already mean something in the app (pine for success, ochre for warnings,
+   clay for errors, citron for the student's own marks). Text keeps the
+   neutral inks: a stage colour is for emblems, rules, washes and diagram
+   marks. `ink` on white is at least 3:1, `deep` at least 9:1. */
+:root,
+.stage-review {
+  --step-ink: 26 26 21;
+  --step-deep: 11 11 9;
+  --step-mid: 156 151 137;
+  --step-soft: 230 245 140;
+  --step-wash: 250 253 233;
+}
+.stage-question {
+  --step-ink: 96 118 222;
+  --step-deep: 39 51 128;
+  --step-mid: 143 161 225;
+  --step-soft: 211 221 253;
+  --step-wash: 239 243 255;
+}
+.stage-literature {
+  --step-ink: 148 24 71;
+  --step-deep: 112 16 52;
+  --step-mid: 215 139 157;
+  --step-soft: 250 210 218;
+  --step-wash: 255 239 242;
+}
+.stage-design {
+  --step-ink: 11 137 200;
+  --step-deep: 0 66 99;
+  --step-mid: 106 173 218;
+  --step-soft: 196 227 249;
+  --step-wash: 233 245 255;
+}
+.stage-participants {
+  --step-ink: 132 35 117;
+  --step-deep: 99 25 87;
+  --step-mid: 202 142 188;
+  --step-soft: 242 211 234;
+  --step-wash: 252 239 248;
+}
+.stage-definitions {
+  --step-ink: 15 148 133;
+  --step-deep: 0 72 64;
+  --step-mid: 86 184 169;
+  --step-soft: 190 232 224;
+  --step-wash: 231 248 244;
+}
+.stage-sampleSize {
+  --step-ink: 98 53 156;
+  --step-deep: 73 38 118;
+  --step-mid: 173 151 216;
+  --step-soft: 226 216 248;
+  --step-wash: 245 241 254;
+}
+.stage-analysis {
+  --step-ink: 86 102 9;
+  --step-deep: 56 67 0;
+  --step-mid: 157 174 104;
+  --step-soft: 218 227 194;
+  --step-wash: 242 245 232;
+}
+
+/* Papers: a quiet texture behind each stage's opening banner, drawn in the
+   stage colour. Each is the kind of paper the work of that stage is done on. */
+.paper-bearing {
+  /* Question: range rings, as on a compass card. */
+  background-image: repeating-radial-gradient(
+    circle at 100% 0%,
+    transparent 0 27px,
+    rgb(var(--step-ink) / 0.13) 27px 28px
+  );
+}
+.paper-ruled {
+  /* Literature: a ruled index card. */
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0 21px,
+    rgb(var(--step-ink) / 0.13) 21px 22px
+  );
+}
+.paper-blueprint {
+  /* Design: a drawing grid. */
+  background-image:
+    linear-gradient(to right, rgb(var(--step-ink) / 0.14) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--step-ink) / 0.14) 1px, transparent 1px),
+    linear-gradient(to right, rgb(var(--step-ink) / 0.07) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--step-ink) / 0.07) 1px, transparent 1px);
+  background-size:
+    60px 60px,
+    60px 60px,
+    12px 12px,
+    12px 12px;
+}
+.paper-crowd {
+  /* Participants: rows of people, as dots. */
+  background-image: radial-gradient(
+    circle,
+    rgb(var(--step-ink) / 0.2) 1.5px,
+    transparent 2px
+  );
+  background-size: 16px 16px;
+}
+.paper-ticks {
+  /* Variables: ruler ticks along the lower edge. */
+  background-image:
+    repeating-linear-gradient(
+      to right,
+      rgb(var(--step-ink) / 0.4) 0 1px,
+      transparent 1px 40px
+    ),
+    repeating-linear-gradient(
+      to right,
+      rgb(var(--step-ink) / 0.26) 0 1px,
+      transparent 1px 8px
+    );
+  background-size:
+    100% 14px,
+    100% 7px;
+  background-position:
+    left bottom,
+    left bottom;
+  background-repeat: no-repeat;
+}
+.paper-tally {
+  /* Sample size: counters, in offset rows. */
+  background-image:
+    radial-gradient(circle, rgb(var(--step-ink) / 0.16) 2px, transparent 2.5px),
+    radial-gradient(circle, rgb(var(--step-ink) / 0.16) 2px, transparent 2.5px);
+  background-size: 22px 22px;
+  background-position:
+    0 0,
+    11px 11px;
+}
+.paper-graph {
+  /* Analysis: graph paper. */
+  background-image:
+    linear-gradient(to right, rgb(var(--step-ink) / 0.11) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(var(--step-ink) / 0.11) 1px, transparent 1px);
+  background-size: 18px 18px;
+}
+/* The texture never sits behind a sentence. The banner's text ends 47.5rem
+   from its left edge at the most, so the texture starts beyond that, and a
+   banner too narrow to have room beyond it carries none. In rem, so that it
+   keeps clear of the text when the reader's default text size is larger. */
+.paper-fade {
+  -webkit-mask-image: linear-gradient(to right, transparent 48rem, #000 54rem);
+  mask-image: linear-gradient(to right, transparent 48rem, #000 54rem);
+}
+/* The large emblem in the banner's corner, shown where there is room for it. */
+.banner-mark {
+  display: none;
+}
+@media (min-width: 64rem) {
+  .banner-mark {
+    display: block;
+  }
+}
+
+/* The Design stage draws its schematic on a blueprint sheet. */
+.blueprint {
+  color: #fff;
+  background-color: rgb(var(--step-deep));
+  background-image:
+    linear-gradient(to right, rgb(255 255 255 / 0.1) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.1) 1px, transparent 1px),
+    linear-gradient(to right, rgb(255 255 255 / 0.045) 1px, transparent 1px),
+    linear-gradient(to bottom, rgb(255 255 255 / 0.045) 1px, transparent 1px);
+  background-size:
+    50px 50px,
+    50px 50px,
+    10px 10px,
+    10px 10px;
+  background-position: -1px -1px;
+}
+
 /* Printing: used by the protocol view, which students hand to a supervisor or
    an ethics board. Everything except the marked region is hidden. */
 @media print {

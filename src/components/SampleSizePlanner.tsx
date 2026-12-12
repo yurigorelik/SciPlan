@@ -239,7 +239,7 @@ export default function SampleSizePlanner({
   return (
     <div className="border-b border-slate-200">
       {/* ── 1 · which calculation ── */}
-      <section className="px-6 py-6">
+      <section id="size-method" className="scroll-mt-24 px-6 py-6">
         <StageHeading
           number="1"
           title="Which calculation fits your study?"
@@ -320,7 +320,7 @@ export default function SampleSizePlanner({
 
       {/* ── 2 · how many ── */}
       {undecided ? (
-        <section className="border-t border-slate-200 px-6 py-6">
+        <section id="size-number" className="scroll-mt-24 border-t border-slate-200 px-6 py-6">
           <StageHeading
             number="2"
             title="How many do you need?"
@@ -328,7 +328,7 @@ export default function SampleSizePlanner({
           />
         </section>
       ) : spec.kind === "none" ? (
-        <section className="border-t border-slate-200 px-6 py-6">
+        <section id="size-number" className="scroll-mt-24 border-t border-slate-200 px-6 py-6">
           <StageHeading
             number="2"
             title="How will you justify the sample?"
@@ -337,7 +337,7 @@ export default function SampleSizePlanner({
           <NoCalculation suggestion={suggestion} />
         </section>
       ) : (
-        <section className="border-t border-slate-200 px-6 py-6">
+        <section id="size-number" className="scroll-mt-24 border-t border-slate-200 px-6 py-6">
           <StageHeading
             number="2"
             title="How many do you need?"
@@ -406,7 +406,7 @@ export default function SampleSizePlanner({
 
       {/* ── 3 · can you get them ── */}
       {showFeasibility && (
-        <section className="border-t border-slate-200 px-6 py-6">
+        <section id="size-reach" className="scroll-mt-24 border-t border-slate-200 px-6 py-6">
           <StageHeading
             number="3"
             title="Can you get that many?"
@@ -446,7 +446,7 @@ function withDefaults(spec: MethodSpec, values: Values): Values {
 function StageHeading({ number, title, lead }: { number: string; title: string; lead: string }) {
   return (
     <div className="flex items-start gap-3">
-      <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center bg-brand-700 font-mono text-xs font-semibold text-citron-300">
+      <span className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center bg-step-deep font-mono text-xs font-semibold text-white">
         {number}
       </span>
       <div>

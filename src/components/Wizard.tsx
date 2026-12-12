@@ -16,7 +16,6 @@ import {
   isFieldRemoved,
   isStepSkipped,
   hasValue,
-  planContext,
   type CustomFieldDef,
   type FieldDef,
   type FieldValue,
@@ -28,6 +27,19 @@ import { protocolSectionTitles } from "@/lib/designPrompts";
 import { planFingerprint, protocolFingerprint } from "@/lib/planText";
 import SampleSizePlanner from "./SampleSizePlanner";
 import Markdown from "./Markdown";
+import { readPlan } from "@/lib/journey";
+import JourneyRoute from "./journey/JourneyRoute";
+import StageBanner from "./journey/StageBanner";
+import { SketchPanel } from "./journey/Sketch";
+import { stageFor, stageOf } from "./journey/stages";
+import QuestionSketch from "./journey/sketches/QuestionSketch";
+import LiteratureSketch from "./journey/sketches/LiteratureSketch";
+import DesignSketch from "./journey/sketches/DesignSketch";
+import ParticipantsSketch from "./journey/sketches/ParticipantsSketch";
+import VariablesSketch from "./journey/sketches/VariablesSketch";
+import SampleStrip from "./journey/sketches/SampleStrip";
+import AnalysisSketch from "./journey/sketches/AnalysisSketch";
+import { Arrival, Itinerary } from "./journey/sketches/Itinerary";
 
 const TABS = [...STEPS, REVIEW_STEP];
 
@@ -92,6 +104,8 @@ export default function Wizard({
   const [drafting, setDrafting] = useState<Set<string>>(new Set());
   const [drafted, setDrafted] = useState<Record<string, DraftMark>>({});
   const [draftError, setDraftError] = useState<string | null>(null);
+  // The stage's sketch can be folded away on a narrow screen; it stays that way from stage to stage.
+  const [sketchOpen, setSketchOpen] = useState(true);
 
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   // The plan as it is right now, for code that finishes after a network call.
@@ -104,6 +118,25 @@ export default function Wizard({
   const step = isReview ? null : STEPS[current];
   const skipped = !!step && isStepSkipped(data, step.id);
   const progress = useMemo(() => planProgress(data), [data]);
+  const stage = stageOf(isReview ? REVIEW_STEP.id : step!.id);
+  // The plan as the sketches read it: only answers that are part of it now.
+  const plan = useMemo(() => readPlan(data), [data]);
+  // The stops on the route: every section with its progress, then the review.
+  const stops = useMemo(
+    () =>
+      TABS.map((s, i) => {
+        const section = i < STEPS.length ? STEPS[i] : null;
+        const p = section ? stepProgress(data, section) : { filled: 0, total: 0 };
+        return {
+          id: s.id,
+          short: s.short,
+          filled: p.filled,
+          total: p.total,
+          skipped: !!section && isStepSkipped(data, s.id),
+        };
+      }),
+    [data],
+  );
 
   // ── Plan edits ───────────────────────────────────────────────────────────
 
@@ -354,9 +387,11 @@ export default function Wizard({
     return () => clearTimeout(t);
   }, [dirty, data, planId, readOnly, persist]);
 
-  // Scroll back to the top when moving between steps.
+  // Scroll back to the top when moving between steps — at once for anyone who
+  // has asked their device for less motion.
   useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    const still = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: 0, behavior: still ? "auto" : "smooth" });
   }, [current]);
 
   async function save() {
@@ -499,6 +534,34 @@ export default function Wizard({
       ).length
     : 0;
 
+  // Each section draws its own picture of the answers given so far. The
+  // sample-size section has its summary across the top instead.
+  const sketch =
+    !step || skipped ? null : step.id === "question" ? (
+      <QuestionSketch
+        plan={plan}
+        readOnly={readOnly}
+        onUse={(sentence) => editField("question", "question", sentence)}
+      />
+    ) : step.id === "literature" ? (
+      <LiteratureSketch plan={plan} />
+    ) : step.id === "design" ? (
+      <DesignSketch
+        plan={plan}
+        readOnly={readOnly}
+        onChoose={(label) => editField("design", "design", label)}
+      />
+    ) : step.id === "participants" ? (
+      <ParticipantsSketch
+        plan={plan}
+        onGoToStage={(id) => setCurrent(STEPS.findIndex((s) => s.id === id))}
+      />
+    ) : step.id === "definitions" ? (
+      <VariablesSketch plan={plan} />
+    ) : step.id === "analysis" ? (
+      <AnalysisSketch plan={plan} />
+    ) : null;
+
   return (
     <div>
       {readOnly && (
@@ -551,62 +614,21 @@ export default function Wizard({
         )}
       </div>
 
-      {/* Section rail */}
-      <nav className="mb-4">
-        <ol className="flex flex-wrap gap-px border border-slate-300 bg-slate-300">
-          {TABS.map((s, i) => {
-            const isCurrent = i === current;
-            const isReviewTab = i === STEPS.length;
-            const stepSkipped = !isReviewTab && isStepSkipped(data, s.id);
-            const p = isReviewTab || stepSkipped ? null : stepProgress(data, STEPS[i]);
-            const complete = !!p && p.total > 0 && p.filled === p.total;
-            return (
-              <li key={s.id} className="min-w-0 flex-1 basis-[calc(25%-1px)] lg:basis-0">
-                <button
-                  onClick={() => setCurrent(i)}
-                  aria-current={isCurrent ? "step" : undefined}
-                  className={`flex h-full w-full flex-col gap-0.5 px-2 py-2 text-left transition sm:px-3 ${
-                    isCurrent
-                      ? "bg-brand-700 text-white"
-                      : "bg-white text-slate-700 hover:bg-citron-50"
-                  }`}
-                >
-                  <span
-                    className={`font-mono text-[10px] uppercase tracking-label ${
-                      isCurrent ? "text-citron-300" : "text-slate-400"
-                    }`}
-                  >
-                    {isReviewTab ? "Fin" : String(i + 1).padStart(2, "0")}
-                    {complete && !isCurrent && " ✓"}
-                    {stepSkipped && " —"}
-                  </span>
-                  <span
-                    className={`truncate text-xs font-medium sm:text-[13px] ${
-                      stepSkipped && !isCurrent
-                        ? "text-slate-400 line-through"
-                        : ""
-                    }`}
-                  >
-                    {s.short}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ol>
-      </nav>
-
-      {/* Progress */}
-      <div className="mb-8 flex items-center gap-3">
-        <div className="h-2 flex-1 border border-slate-300 bg-white p-px">
-          <div
-            className="h-full bg-citron-300 transition-all duration-500"
-            style={{ width: `${progress.pct}%` }}
-          />
-        </div>
-        <span className="font-mono text-[10px] uppercase tracking-label text-slate-500">
-          {progress.filled}/{progress.total} answered
-        </span>
+      {/* The route: each section is a stop, joined by the road travelled so far */}
+      <JourneyRoute
+        stops={stops}
+        current={current}
+        onGo={setCurrent}
+        answered={progress.filled}
+        questions={progress.total}
+        pct={progress.pct}
+        arrived={!!output}
+      />
+      {/* Tells screen-reader users where they have arrived when the section changes. */}
+      <div role="status" className="sr-only">
+        {isReview
+          ? REVIEW_STEP.title
+          : `Section ${current + 1} of ${STEPS.length}: ${step!.title}`}
       </div>
 
       {isReview ? (
@@ -624,40 +646,48 @@ export default function Wizard({
           onJump={setCurrent}
         />
       ) : (
-        <div
-          className={
-            step!.id === "sampleSize" && !skipped
-              ? "w-full"
-              : "mx-auto w-full max-w-4xl"
-          }
-        >
-          <div className="card p-0">
-            {/* Section header */}
-            <div className="border-b border-slate-200 px-6 py-5">
-              <div className="flex flex-wrap items-start justify-between gap-3">
-                <div>
-                  <p className="eyebrow">
-                    Section {String(current + 1).padStart(2, "0")} /{" "}
-                    {String(STEPS.length).padStart(2, "0")}
-                  </p>
-                  <h2 className="mt-1 font-display text-2xl font-semibold text-slate-900">
-                    {step!.title}
-                  </h2>
-                </div>
-                {!readOnly && (
-                  <button
-                    onClick={() => toggleSkipStep(step!.id)}
-                    className="btn btn-secondary btn-xs shrink-0"
-                  >
-                    {skipped ? "Restore section" : "Skip this section"}
-                  </button>
-                )}
-              </div>
-              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
-                {step!.blurb}
-              </p>
-            </div>
+        <div className={`${stage.theme} space-y-5`}>
+          <StageBanner
+            key={step!.id}
+            stage={stage}
+            eyebrow={`Section ${String(current + 1).padStart(2, "0")} / ${String(STEPS.length).padStart(2, "0")}`}
+            title={step!.title}
+            blurb={step!.blurb}
+            action={
+              !readOnly && (
+                <button
+                  onClick={() => toggleSkipStep(step!.id)}
+                  className="btn btn-secondary btn-xs shrink-0"
+                >
+                  {skipped ? "Restore section" : "Skip this section"}
+                </button>
+              )
+            }
+          />
 
+          {step!.id === "sampleSize" && !skipped && <SampleStrip plan={plan} />}
+
+          <div
+            className={
+              sketch
+                ? "grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_24rem]"
+                : ""
+            }
+          >
+          {sketch && (
+            <div className="lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto">
+              <SketchPanel
+                key={step!.id}
+                stage={stageFor(step!.id, plan.ctx.family)}
+                open={sketchOpen}
+                onToggle={() => setSketchOpen((o) => !o)}
+              >
+                {sketch}
+              </SketchPanel>
+            </div>
+          )}
+
+          <div className="card min-w-0 p-0 lg:col-start-1 lg:row-start-1">
             {skipped ? (
               <div className="px-6 py-10 text-center">
                 <p className="font-display text-lg text-slate-700">
@@ -823,7 +853,7 @@ export default function Wizard({
               </button>
             </div>
           </div>
-
+          </div>
         </div>
       )}
     </div>
@@ -1166,7 +1196,9 @@ function ReviewPanel({
   const processing = status === "processing";
   const writing = protocolStatus === "processing";
 
-  const design = useMemo(() => planContext(data).design, [data]);
+  const plan = useMemo(() => readPlan(data), [data]);
+  const progress = useMemo(() => planProgress(data), [data]);
+  const design = plan.ctx.design;
   const sections = useMemo(() => protocolSectionTitles(data), [data]);
   // Whether the plan has moved on since each document was written. Documents
   // written before SciPlan kept track of this are left alone.
@@ -1183,78 +1215,42 @@ function ReviewPanel({
   );
 
   return (
-    <div className="max-w-3xl">
-      <p className="eyebrow">Final step</p>
-      <h2 className="mt-1 font-display text-2xl font-semibold text-slate-900">
-        {REVIEW_STEP.title}
-      </h2>
-      <p className="mt-2 text-sm leading-relaxed text-slate-600">
-        {REVIEW_STEP.blurb}
-      </p>
+    <div className="stage-review space-y-5">
+      <StageBanner
+        stage={stageOf(REVIEW_STEP.id)}
+        eyebrow="Final stop"
+        title={REVIEW_STEP.title}
+        blurb={REVIEW_STEP.blurb}
+      />
+      <Arrival
+        answered={progress.filled}
+        questions={progress.total}
+        hasReview={!!summary}
+        reviewStatus={status}
+        reviewStale={reviewStale}
+        hasProtocol={!!protocol}
+        protocolStatus={protocolStatus}
+        protocolStale={protocolStale}
+      />
 
-      {/* What will be sent */}
-      <div className="mt-6 card">
+      <div className="grid gap-5 lg:grid-cols-[minmax(0,1fr)_22rem] lg:items-start xl:grid-cols-[minmax(0,1fr)_24rem]">
+      {/* What will be sent: the route so far, one line per section */}
+      <aside
+        aria-label="What the AI will see"
+        className="card lg:sticky lg:top-24 lg:col-start-2 lg:row-start-1 lg:max-h-[calc(100vh-7rem)] lg:overflow-y-auto"
+      >
         <p className="eyebrow border-b border-slate-200 px-4 py-2.5">
           What the AI will see
         </p>
-        <ul className="divide-y divide-slate-100">
-          {STEPS.map((s, i) => {
-            const stepSkipped = isStepSkipped(data, s.id);
-            const p = stepProgress(data, s);
-            const complete = !stepSkipped && p.total > 0 && p.filled === p.total;
-            const removed = (data.removed?.[s.id] ?? []).length;
-            return (
-              <li key={s.id}>
-                <button
-                  onClick={() => onJump(i)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition hover:bg-citron-50"
-                >
-                  <span className="flex min-w-0 items-center gap-3">
-                    <span
-                      className={`font-mono text-[10px] tracking-label ${
-                        stepSkipped ? "text-slate-300" : "text-slate-400"
-                      }`}
-                    >
-                      {String(i + 1).padStart(2, "0")}
-                    </span>
-                    <span
-                      className={`truncate font-medium ${
-                        stepSkipped
-                          ? "text-slate-400 line-through"
-                          : "text-slate-800"
-                      }`}
-                    >
-                      {s.title}
-                    </span>
-                    {removed > 0 && !stepSkipped && (
-                      <span className="hidden shrink-0 text-xs text-slate-400 sm:inline">
-                        {removed} removed
-                      </span>
-                    )}
-                  </span>
-                  <span className="shrink-0 font-mono text-[11px] tracking-label">
-                    {stepSkipped ? (
-                      <span className="text-slate-400">skipped</span>
-                    ) : complete ? (
-                      <span className="text-emerald-700">complete</span>
-                    ) : (
-                      <span className="text-slate-500">
-                        {p.filled}/{p.total}
-                      </span>
-                    )}
-                  </span>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      </div>
+        <Itinerary plan={plan} onJump={onJump} />
+      </aside>
 
+      <div className="min-w-0 lg:col-start-1 lg:row-start-1">
       {!readOnly && (
         <button
           onClick={onFinalize}
           disabled={processing}
-          className="btn btn-primary mt-6"
+          className="btn btn-primary"
         >
           {processing && <Spinner className="border-white/40 border-t-white" />}
           {processing
@@ -1299,12 +1295,11 @@ function ReviewPanel({
           heading={data.title}
         />
       ) : (
-        !readOnly &&
         !processing && (
-          <p className="mt-5 border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-500">
-            When you submit, SciPlan sends your selected options and notes to the
-            AI. You don&apos;t chat with it — it reviews your inputs, corrects
-            inconsistent choices, and returns a finalized study with a summary.
+          <p className="mt-5 border border-dashed border-slate-300 bg-white p-5 text-sm text-slate-600">
+            {readOnly
+              ? "No AI review has been run for this plan yet."
+              : "When you submit, SciPlan sends your selected options and notes to the AI. You don\u2019t chat with it — it reviews your inputs, corrects inconsistent choices, and returns a finalized study with a summary."}
           </p>
         )
       )}
@@ -1395,6 +1390,8 @@ function ReviewPanel({
           )}
         </section>
       )}
+      </div>
+      </div>
     </div>
   );
 }

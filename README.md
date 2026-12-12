@@ -278,6 +278,35 @@ radii, shadows, and type stacks are defined once in `tailwind.config.ts` (the
 stock Tailwind `slate`/`brand`/`emerald`/`red`/`amber` scales are redefined
 there), with shared component classes in `src/app/globals.css`.
 
+### The planning journey
+
+Inside a plan, the seven sections and the final review are laid out as a
+**journey**. A route map across the top shows every stop, how complete it is
+and where the student stands; each stop opens with a banner in its own colour,
+with its own emblem and paper texture; and beside the questions each stop draws
+a **sketch from the student's own answers**, which fills in as they type:
+
+| Stop | Colour | What is drawn from the answers |
+| --- | --- | --- |
+| Research question | indigo | the building blocks of the question, joined into one sentence that can be taken as the draft |
+| Literature search | burgundy | an evidence shelf: sources searched, key papers, and the gap the study fills |
+| Study design | blueprint blue | a schematic of the chosen design and a specification of the decisions that go with it; before a design is chosen, the designs that usually answer this kind of question |
+| Participants & setting | plum | the path from setting to sample as a funnel, with ethics and registration as stamps |
+| Variables & definitions | teal | a map from exposure to outcome with the factors that could distort the link |
+| Sample size & feasibility | violet | the calculation, the number as people, and whether it is within reach |
+| Statistical methods | olive | the path from data to answer, with the form the result will take |
+| Review & finalize | ink and citron | the whole route looked back on, as the AI will read it |
+
+The sketches only read the plan: they never change an answer unless the student
+presses a button that says so, and they leave the stored data and the AI prompts
+untouched. A figure that illustrates rather than shows the student's data says
+so in the figure itself. Stage colours are CSS variables set by the
+`.stage-<id>` classes in `src/app/globals.css` and read through the `step-*`
+colours in `tailwind.config.ts`; small text is only ever set in a stage's `deep`
+shade or in the neutral inks, and state (complete, feasible, to decide) is
+never carried by hue alone: a shape, an icon, a fill or a word says it too. The
+home page repeats the route in miniature on every plan card.
+
 ## Tech stack
 
 - **Next.js 15** (App Router) + **React 19** + **TypeScript**
@@ -376,6 +405,7 @@ src/lib/steps.ts          The wizard: sections, questions, and which apply to wh
 src/lib/designs.ts        The study designs, their group names and reporting guidelines
 src/lib/stats/            Sample-size, power and feasibility calculations, with their tests
 src/lib/planCalc.ts       Which calculation fits which design; what the AI is told about it
+src/lib/journey.ts        What each stop's sketch reads from the plan (no React), with its tests
 src/lib/planText.ts       The plan as text for the AI, and the fingerprints that detect edits
 src/lib/designPrompts.ts  Review checklist and protocol outline for each kind of study
 src/lib/anthropic.ts      Claude client + system prompts
@@ -390,6 +420,7 @@ src/app/api/ai/fill       Draft one answer, or a whole section
 src/app/api/plans         Save / load / delete plans (per user)
 src/components/Wizard.tsx  The step wizard + final review (client)
 src/components/SampleSizePlanner.tsx  The sample-size and feasibility section (client)
+src/components/journey/   The route map, stage banners and emblems, and one sketch per stop
 ```
 
 > SciPlan is an educational aid, not a substitute for a supervisor,
