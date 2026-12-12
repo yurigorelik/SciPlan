@@ -1,9 +1,12 @@
 import Link from "next/link";
 import { settleStaleJobs } from "@/lib/planStore";
-import { STEPS, asPlanData } from "@/lib/steps";
+import { STEPS, asPlanData, isStepSkipped, planProgress, stepProgress } from "@/lib/steps";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import PlanCard from "@/components/PlanCard";
+import Emblem from "@/components/journey/Emblem";
+import type { RouteStop } from "@/components/journey/MiniRoute";
+import { STAGES, stageOf } from "@/components/journey/stages";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +39,13 @@ export default async function Home() {
       updatedAt: p.updatedAt.toISOString(),
       finalizeStatus: d.finalizeStatus ?? (d.summary ? "done" : undefined),
       hasProtocol: !!d.protocol,
+      // How far the plan has travelled, section by section.
+      route: STEPS.map((step): RouteStop => {
+        if (isStepSkipped(d, step.id)) return { id: step.id, state: "skipped" };
+        const { filled, total } = stepProgress(d, step);
+        return { id: step.id, state: filled === 0 ? "empty" : filled < total ? "started" : "done" };
+      }),
+      answered: (({ filled, total }) => ({ filled, total }))(planProgress(d)),
     };
   });
 
@@ -101,32 +111,48 @@ export default async function Home() {
 
       {/* The route through the wizard */}
       <section id="how">
-        <h2 className="eyebrow mb-4">The {sectionCount} sections</h2>
-        <ol className="border-t border-slate-300">
-          {STEPS.map((step, i) => (
-            <li
-              key={step.id}
-              className="grid gap-x-5 gap-y-1 border-b border-slate-200 py-5 sm:grid-cols-[3rem_14rem_1fr]"
-            >
-              <span className="font-mono text-xs tracking-label text-slate-400">
-                {String(i + 1).padStart(2, "0")}
-              </span>
-              <h3 className="font-display text-lg font-semibold leading-snug text-slate-900">
-                {step.title}
-              </h3>
-              <p className="text-sm leading-relaxed text-slate-600">
-                {step.blurb}
-              </p>
-            </li>
-          ))}
-          <li className="grid gap-x-5 gap-y-1 border-b border-slate-200 bg-citron-50 py-5 sm:grid-cols-[3rem_14rem_1fr]">
-            <span className="font-mono text-xs tracking-label text-citron-700">
-              Fin
+        <h2 className="eyebrow mb-5">The route · {sectionCount} sections, then the protocol</h2>
+        <ol>
+          {STEPS.map((step, i) => {
+            const stage = stageOf(step.id);
+            return (
+              <li
+                key={step.id}
+                className={`${stage.theme} relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 pb-7 sm:grid-cols-[2.5rem_15rem_minmax(0,1fr)] sm:gap-x-5`}
+              >
+                {/* The road to the next stop. */}
+                <span
+                  aria-hidden
+                  className="absolute bottom-0 left-[19px] top-10 border-l-2 border-dotted border-slate-300"
+                />
+                <span aria-hidden className="relative grid h-10 w-10 place-items-center bg-step-ink text-white">
+                  <Emblem id={stage.id} className="h-5 w-5" />
+                </span>
+                <div className="min-w-0">
+                  <p className="font-mono text-[10px] uppercase tracking-label text-step-deep">
+                    {String(i + 1).padStart(2, "0")} <span aria-hidden>·</span> {stage.tagline}
+                  </p>
+                  <h3 className="mt-0.5 font-display text-lg font-semibold leading-snug text-slate-900">
+                    {step.title}
+                  </h3>
+                </div>
+                <p className="col-start-2 text-sm leading-relaxed text-slate-600 sm:col-start-3">{step.blurb}</p>
+              </li>
+            );
+          })}
+          <li className="relative grid grid-cols-[2.5rem_minmax(0,1fr)] gap-x-4 gap-y-1.5 sm:grid-cols-[2.5rem_15rem_minmax(0,1fr)] sm:gap-x-5">
+            <span aria-hidden className="relative grid h-10 w-10 place-items-center bg-brand-700 text-citron-300">
+              <Emblem id="review" className="h-5 w-5" />
             </span>
-            <h3 className="font-display text-lg font-semibold leading-snug text-slate-900">
-              Review, then protocol
-            </h3>
-            <p className="text-sm leading-relaxed text-slate-600">
+            <div className="min-w-0">
+              <p className="font-mono text-[10px] uppercase tracking-label text-slate-600">
+                Fin <span aria-hidden>·</span> {STAGES.review.tagline}
+              </p>
+              <h3 className="mt-0.5 font-display text-lg font-semibold leading-snug text-slate-900">
+                <span className="mark">Review, then protocol</span>
+              </h3>
+            </div>
+            <p className="col-start-2 text-sm leading-relaxed text-slate-600 sm:col-start-3">
               The AI reviews every choice against a checklist for your study
               design, corrects what doesn&apos;t hold together, and returns a
               finalized study. From there, generate the full protocol, laid out

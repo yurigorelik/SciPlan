@@ -3,6 +3,7 @@
 import { useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import MiniRoute, { type RouteStop } from "./journey/MiniRoute";
 
 export interface PlanSummary {
   id: string;
@@ -10,6 +11,10 @@ export interface PlanSummary {
   updatedAt: string;
   finalizeStatus?: string;
   hasProtocol?: boolean;
+  /** How far each section has got, in order. */
+  route?: RouteStop[];
+  /** Questions answered, of those the plan asks. */
+  answered?: { filled: number; total: number };
 }
 
 export default function PlanCard({
@@ -46,7 +51,17 @@ export default function PlanCard({
         <p className="pr-7 font-display text-base font-semibold leading-snug text-slate-900">
           {plan.title}
         </p>
-        <span className="mt-auto pt-3 font-mono text-[10px] uppercase tracking-label text-slate-400">
+        {plan.route && (
+          <span className="mt-3 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+            <MiniRoute stops={plan.route} arrived={plan.finalizeStatus === "done"} />
+            {plan.answered && (
+              <span className="font-mono text-[10px] uppercase tracking-label text-slate-500">
+                {plan.answered.filled}/{plan.answered.total} answered
+              </span>
+            )}
+          </span>
+        )}
+        <span className="mt-auto pt-3 font-mono text-[10px] uppercase tracking-label text-slate-500">
           Updated {new Date(plan.updatedAt).toLocaleDateString()}
         </span>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">

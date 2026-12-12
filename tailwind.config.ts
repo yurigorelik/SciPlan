@@ -91,6 +91,18 @@ const config: Config = {
           800: "#5c4314",
           900: "#4c3814",
         },
+        // The planning journey: each stage has its own colour. A wrapper sets
+        // the five variables (the .stage-* classes in globals.css) and these
+        // tokens read whichever stage is in scope. `ink` is the stage colour
+        // itself, `deep` is dark enough for small text, `mid` is for hairlines
+        // and decoration only, `soft` and `wash` are backgrounds.
+        step: {
+          ink: "rgb(var(--step-ink) / <alpha-value>)",
+          deep: "rgb(var(--step-deep) / <alpha-value>)",
+          mid: "rgb(var(--step-mid) / <alpha-value>)",
+          soft: "rgb(var(--step-soft) / <alpha-value>)",
+          wash: "rgb(var(--step-wash) / <alpha-value>)",
+        },
       },
       fontFamily: {
         sans: [
@@ -151,9 +163,15 @@ const config: Config = {
           "0%": { backgroundColor: "#e6f58c" },
           "100%": { backgroundColor: "transparent" },
         },
+        // Arriving at a stage of the journey.
+        "stage-in": {
+          "0%": { opacity: "0", transform: "translateY(6px)" },
+          "100%": { opacity: "1", transform: "translateY(0)" },
+        },
       },
       animation: {
         "draft-in": "draft-in 1.6s ease-out forwards",
+        "stage-in": "stage-in 0.35s ease-out both",
       },
     },
   },
