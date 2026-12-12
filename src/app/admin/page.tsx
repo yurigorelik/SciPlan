@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
+import { settleStaleJobs } from "@/lib/planStore";
+import { asPlanData } from "@/lib/steps";
 import AdminDashboard, {
   type AdminUser,
   type AdminResearch,
@@ -9,13 +11,26 @@ import AdminDashboard, {
 
 export const dynamic = "force-dynamic";
 
-function planStatus(data: unknown): { status: ResearchStatus; summary: string } {
-  const d = (data ?? {}) as { finalizeStatus?: string; summary?: string };
+function planStatus(data: unknown, updatedAt: Date): { status: ResearchStatus; summary: string } {
+  // A review left running by a server restart counts as failed.
+  const d = settleStaleJobs(asPlanData(data), updatedAt);
   const summary = typeof d.summary === "string" ? d.summary : "";
   if (d.finalizeStatus === "processing") return { status: "processing", summary };
   if (d.finalizeStatus === "error") return { status: "error", summary };
   if (d.finalizeStatus === "done" || summary) return { status: "done", summary };
   return { status: "draft", summary };
+}
+
+// How a user signs in, by name. Accounts are not merged across providers, so
+// this is what to tell someone who cannot remember which way they signed up.
+// A user with no linked provider is the built-in administrator.
+function signInMethods(providers: string[]): string[] {
+  const names: Record<string, string> = {
+    google: "Google",
+    "microsoft-entra-id": "Microsoft",
+  };
+  const unique = [...new Set(providers)].map((p) => names[p] ?? p);
+  return unique.length ? unique.sort() : ["a username and password"];
 }
 
 export default async function AdminPage() {
@@ -35,6 +50,7 @@ export default async function AdminPage() {
           role: true,
           blocked: true,
           createdAt: true,
+          accounts: { select: { provider: true } },
           plans: {
             orderBy: { updatedAt: "desc" },
             select: { id: true, title: true, updatedAt: true, data: true },
@@ -61,16 +77,17 @@ export default async function AdminPage() {
       role: u.role,
       blocked: u.blocked,
       createdAt: u.createdAt.toISOString(),
+      signIn: signInMethods(u.accounts.map((a) => a.provider)),
       plans: u.plans.map((p) => ({
         id: p.id,
         title: p.title,
         updatedAt: p.updatedAt.toISOString(),
-        finalized: planStatus(p.data).status === "done",
+        finalized: planStatus(p.data, p.updatedAt).status === "done",
       })),
     }));
 
     research = planRows.map((p) => {
-      const { status, summary } = planStatus(p.data);
+      const { status, summary } = planStatus(p.data, p.updatedAt);
       return {
         id: p.id,
         title: p.title,

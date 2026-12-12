@@ -1,36 +1,86 @@
 # SciPlan
 
-An interactive website that teaches and enables students to plan research —
-step by step, from the research question through to the statistical analysis
-plan — with a final AI review (Anthropic Claude), a generated study protocol,
-and built-in calculators.
+An interactive website that teaches and enables students to plan clinical and
+epidemiological research — step by step, from the research question through to
+the statistical analysis plan — with a sample-size calculation and feasibility
+check that follow the study design, a final AI review (Anthropic Claude), and a
+generated study protocol.
 
 Sign-in is required to use the site (Google, Microsoft, or the built-in admin
 account). Administrators get a dashboard to manage users.
 
-## The six steps
+## The seven sections
 
 The wizard is mostly **dropdown-driven** — students choose from sound, named
 options rather than writing free text. Nothing in it is mandatory: every
 question can be answered, drafted by the AI, or removed, and whole sections can
 be skipped (see **Making the wizard your own** below).
 
-1. **Research question** — discipline, question type, PICO building blocks, and
-   hypothesis framing.
-2. **Study design** — data source, nature, specific design, time structure,
-   allocation unit, and blinding.
-3. **Variables & definitions** — exposure/outcome names and **types**,
-   measurement method, and confounders.
-4. **Sample size** — analysis goal, effect-size basis, alpha/power/sidedness,
-   allocation, and dropout, plus an expanded calculator.
-5. **Resources & feasibility** — recruitment rate, timeline, budget, ethics,
-   team, and data management.
-6. **Statistical methods** — primary test, confounder handling, missing-data
-   strategy, multiplicity control, and software.
+1. **Research question** — discipline, question type, the building blocks of the
+   question (PICO, or exposure / index test / phenomenon, depending on the type),
+   and hypothesis framing.
+2. **Literature search** — databases, links, pasted abstracts or full text, and
+   the gap the study fills. The AI review checks the plan against this evidence.
+3. **Study design** — one of 24 designs (below), data source, time structure,
+   comparison group, allocation, randomization and blinding.
+4. **Participants & setting** — setting, sites, eligibility criteria, how
+   participants are selected and approached, consent, ethics approval and
+   registration.
+5. **Variables & definitions** — exposure or intervention, the primary outcome
+   and its **type**, how and when it is measured, and confounders.
+6. **Sample size & feasibility** — the calculation that fits the design and
+   outcome, the number in each group, and whether that number can be reached.
+7. **Statistical methods** — primary analysis, analysis population, adjustment,
+   missing data, multiplicity and software.
+
+### The questions follow the study design
+
+Choosing a design changes what the rest of the wizard asks, what the groups are
+called, which reporting guideline is named, and which sample-size calculation is
+suggested. A diagnostic accuracy study is asked about its index test and
+reference standard; a case-control study about where its controls come from; a
+systematic review about its search and its risk-of-bias tool. Questions that do
+not apply to the chosen design are not shown and are not sent to the AI.
+
+| Group | Designs |
+| --- | --- |
+| Randomized trials | parallel groups, crossover, cluster, stepped-wedge, factorial |
+| Non-randomized intervention studies | single-arm trial, non-randomized controlled study, before–after study, interrupted time series |
+| Observational studies | prospective cohort, retrospective cohort, case-control, nested case-control or case-cohort, cross-sectional study or survey, self-controlled study, ecological study, case series |
+| Tests, measurements and prediction | diagnostic accuracy, prediction model, reliability and agreement |
+| Reviews, qualitative and preparatory studies | systematic review or meta-analysis, qualitative study, mixed-methods study, pilot or feasibility study |
+
+The catalog is in `src/lib/designs.ts`; each design carries its reporting
+guideline (SPIRIT and CONSORT with their extensions, STROBE, RECORD, STARD,
+TRIPOD+AI, GRRAS, PRISMA-P, COREQ / SRQR, TREND, CARE).
+
+### Sample size and feasibility
+
+Section 6 works in three steps:
+
+1. **Which calculation fits your study?** SciPlan suggests one from the design
+   and the type of the primary outcome, and says why. Any other calculation can
+   be chosen instead.
+2. **How many do you need?** The inputs are asked in plain words, each with a
+   note on where to find a defensible value, and an example can be loaded. The
+   result shows the number **in each group**, both for the analysis and to
+   recruit after allowing for dropout, a paragraph of wording for the protocol,
+   and a table of how the number moves if the assumptions are wrong.
+3. **Can you get that many?** For a study that recruits: sites × eligible people
+   per month × the share who take part × the months available. For a study of
+   existing records: the number of records available. The verdict says whether
+   the target is reachable, what power the reachable sample would give, the
+   smallest effect it could detect, and what could be changed to close the gap.
+
+Designs that are not sized by a formula (qualitative and mixed-methods studies,
+reviews, case series, interrupted time series, self-controlled studies and
+reliability studies) get the considerations that apply to them instead of a
+number. A pilot study is sized to estimate a feasibility measure, such as the
+recruitment rate, with useful precision.
 
 ### Making the wizard your own
 
-The six sections are a starting point, not a fixed form:
+The seven sections are a starting point, not a fixed form:
 
 - **Draft with AI** — every question has a *Draft* action that fills just that
   answer from the rest of the plan, and each section has a *Draft the N
@@ -51,33 +101,172 @@ The six sections are a starting point, not a fixed form:
 
 The student never chats with the AI. After completing the steps, they submit on
 the **Review & finalize** step and the site passes every selected option and
-note to Claude, which **reviews the choices, corrects anything inconsistent, and
-returns a finalized study with a summary**.
+note to Claude, together with the sample-size calculation, the feasibility
+check and a checklist for the chosen design. Claude **reviews the choices,
+corrects anything inconsistent, and returns a finalized study with a summary**.
+
+The AI is told not to recalculate sample sizes: the numbers come from the
+calculator, and if a method or an input is wrong the review says which input to
+change and asks the student to re-run the calculation.
 
 ### Generated protocol
 
 Once the review is finished, **Generate the protocol** turns the finalized study
-into the full protocol document a supervisor or ethics committee expects:
-background and rationale, objectives, design, eligibility criteria, variables
-and measurement, sample size with its full calculation narrative, the
-statistical analysis plan, data management, ethics, limitations, timeline, and a
-checklist of what is still outstanding. It runs in the background like the
-review, and can be copied, downloaded as Markdown, or printed to PDF.
+into the full protocol document a supervisor or ethics committee expects. Its
+sections follow the reporting guideline for the design: a trial protocol has a
+section on randomization, allocation concealment and blinding; a case-control
+protocol one on bias; a diagnostic accuracy protocol one on test methods; a
+review protocol one on the search strategy. The review page lists the sections
+before the protocol is generated. The protocol can be copied, downloaded as
+Markdown, or printed to PDF.
 
-The **sample-size calculator** now supports comparing two means/proportions,
-paired means, one mean/proportion vs a reference, correlation, ANOVA, precision
-estimates, and dropout inflation. Plans are saved to Postgres per user.
+Both documents are written in the background, so the student can leave the
+page. A document that is cut off, declined or empty is reported as an error and
+nothing partial is saved; a job left running by a server restart is reported as
+failed after 20 minutes so it can be started again. If the plan is edited after
+the review, or the review is redone after the protocol, the page says that the
+document is out of date.
+
+## Statistics
+
+The calculations live in `src/lib/stats` and run in the browser, so results
+appear as the student types.
+
+| Calculation | Method |
+| --- | --- |
+| Two groups — means | two-sample t-test, exact power from the noncentral t distribution; superiority, non-inferiority or equivalence |
+| Two groups — proportions | chi-squared test with optional continuity correction; effect given as a percentage, relative risk or odds ratio; superiority, non-inferiority or equivalence |
+| Two groups — time to an event | log-rank test, Schoenfeld's formula for the number of events, with recruitment and follow-up periods |
+| Two groups — event rates | negative binomial model, with over-dispersion |
+| Three or more groups — means | one-way ANOVA, exact power from the noncentral F distribution |
+| Case-control study | odds ratio, with any number of controls per case |
+| Before–after or crossover — means | paired t-test |
+| Paired yes/no outcome, 1:1 matched case-control | McNemar's test |
+| One group against a known value | one-sample t-test |
+| Single-arm study against a benchmark | exact single-stage binomial design |
+| Correlation | Fisher's z transformation |
+| Multiple regression | F test for the variance explained |
+| Prediction model, yes/no outcome | the criteria of Riley et al. (BMJ 2020) |
+| Estimate a percentage or a mean | precision of a confidence interval, with finite-population correction and design effect |
+| Diagnostic accuracy | Buderer's method for sensitivity and specificity |
+
+On top of these: unequal allocation, several intervention arms against one
+control (with an optional Bonferroni correction), a design effect for cluster
+designs that allows for unequal cluster sizes and rounds up to whole clusters,
+and an allowance for dropout applied as n ÷ (1 − dropout).
+
+### How the numbers are checked
+
+```bash
+npm test
+```
+
+runs three kinds of check:
+
+- **Reference software.** The distribution functions, the power functions and
+  90 whole calculations are compared with values from SciPy and statsmodels,
+  with Monte Carlo simulation of the actual test where those packages have no
+  equivalent, and with exact enumeration for the binomial designs. The reference
+  values are stored in `src/lib/stats/__fixtures__` and are regenerated with the
+  scripts in `scripts/`:
+
+  ```bash
+  pip install scipy statsmodels
+  python scripts/stats_reference_distributions.py
+  python scripts/stats_reference_power.py
+  python scripts/stats_reference_calculator.py
+  ```
+
+- **Published studies.** `src/lib/stats/published.test.ts` takes the inputs of
+  26 sample-size statements in published protocols and papers (among them the
+  DAPA-HF and DAPA-CKD trials) and checks what SciPlan returns for them. Where
+  SciPlan's number differs from the paper's, the test names the reason.
+- **The wizard's own logic.** Which questions each design gets, which
+  calculation is suggested, what the AI is told, and what the browser may and
+  may not change in a stored plan.
 
 ## Users & administration
 
-- **Sign-in required**: Google, Microsoft (Entra ID), or the built-in admin.
-- **Admin role**: granted automatically to emails in `ADMIN_EMAILS`
-  (defaults to `yurigorelik@gmail.com`) and to the credentials admin
-  (`admin` / `SciPlan2026!` by default — override via env).
-- **Admin dashboard** (`/admin`): list users, block/unblock (single or all),
-  delete (single or all), and view any user's plans and summaries read-only.
+- **Sign-in required**: Google, Microsoft (Entra ID), or the built-in
+  administrator. Each is switched on by its own settings; none is on by default.
+- **Administrators** are the addresses in `ADMIN_EMAILS`, once they sign in with
+  Google or Microsoft, and the built-in administrator, who signs in with
+  `ADMIN_USERNAME` (default `admin`) and `ADMIN_PASSWORD`.
+- **Admin dashboard** (`/admin`): list users and how each one signs in,
+  block/unblock (single or all), delete (single or all), and view any user's
+  plans and summaries read-only.
 - **Blocked users** can still sign in and view plans they already created, but
   cannot create, edit, or finalize new plans.
+
+### How sign-in is protected
+
+- **Nothing has a default.** The built-in administrator exists only while
+  `ADMIN_PASSWORD` is set to a password of your own: at least 12 characters, and
+  not the example password that older versions of this repository carried.
+  Otherwise that sign-in does not exist and the username form is not shown.
+  `ADMIN_EMAILS` is empty unless you set it.
+- **A built-in administrator's session lasts only as long as its password.**
+  Change or remove `ADMIN_PASSWORD` and every session opened with the old one
+  ends at its next request. Restarting or redeploying with the same password
+  signs nobody out.
+- **Wrong passwords are limited** to five from one address in 15 minutes and 30
+  from everywhere together; after that the form says how long to wait. A
+  correct sign-in clears the count for its address. The password is compared in
+  constant time. The price of the overall limit is that someone hammering the
+  form can keep the username sign-in locked for as long as they keep at it;
+  Google and Microsoft sign-in are not affected, which is a reason to set one
+  of them up for yourself as well.
+- **Accounts are not joined by email address.** If an address already has an
+  account through one provider, signing in with the other is refused with an
+  explanation instead of being attached to that account. Each person keeps
+  signing in the way they first did; the admin dashboard shows which way that
+  is.
+- **An address in `ADMIN_EMAILS` becomes an administrator only when the provider
+  vouches for it.** Google does when it reports the address as verified.
+  Microsoft does when `AUTH_MICROSOFT_TENANT` is your own directory's tenant ID
+  (the GUID, not a domain name), or when its token says the address's domain
+  owner is verified.
+  With `AUTH_MICROSOFT_TENANT=common`, or left empty, any Microsoft directory
+  can sign in, and a directory's owner decides what address its accounts
+  report — so name your own tenant if you can. Someone who is already an
+  administrator stays one.
+- **AI requests are limited per user**, administrators included: 40 drafts in
+  10 minutes and 400 a day, 20 reviews an hour and 60 a day, and the same for
+  protocols. Over a limit the wizard says when to try again; asking again while
+  a review or protocol is already running is not counted. These cap what one
+  account can spend, not what the site spends in total: set a monthly spend
+  limit in the Anthropic Console for that.
+
+The limits are counted in the server's memory, which suits the single instance
+SciPlan runs as: they start again when the server restarts, and would need a
+shared store if the app were ever run as several instances. The numbers are in
+`src/lib/limits.ts`.
+
+### Upgrading a site that relied on the old defaults
+
+Earlier versions fell back to an administrator password and address written in
+the source code. If your site never set its own:
+
+1. Set `ADMIN_PASSWORD`, and `ADMIN_EMAILS` if you sign in with Google or
+   Microsoft, in the host's variables **before** deploying this version. If you
+   deploy first, nothing breaks, but the username sign-in stays switched off
+   until the password is set.
+2. Nothing needs doing about sessions opened with the published password.
+   This version ends every built-in administrator session that was not opened
+   with the current `ADMIN_PASSWORD`, so anyone who got in that way is signed
+   out by the upgrade itself, and so are you: sign in again with the new
+   password.
+3. If Microsoft sign-in is on with `AUTH_MICROSOFT_TENANT=common` (or empty),
+   look through `/admin` for administrators you do not recognise, and for
+   anyone shown as signing in with both Google and Microsoft whom you do not
+   expect to. Older versions made an administrator of any Microsoft account
+   that reported a listed address, and attached a second provider to an
+   existing account whenever the addresses matched. Neither is undone by
+   upgrading, and the dashboard deliberately cannot change administrators: set
+   the `role` back to `USER` in the `User` table, and delete the unwanted row
+   from the `Account` table. Then set a new `AUTH_SECRET`. A session opened
+   with Google or Microsoft keeps the role it was opened with, and a new
+   secret signs everyone out so that the corrected roles take effect.
 
 ## Design
 
@@ -107,6 +296,8 @@ cp .env.example .env
 #   - set DATABASE_URL to a local or hosted Postgres
 #   - set AUTH_SECRET (openssl rand -base64 32)
 #   - set ANTHROPIC_API_KEY (from https://console.anthropic.com)
+#   - set ADMIN_PASSWORD to a password of your own, at least 12 characters
+#     (there is no default: without it the username sign-in is switched off)
 #   - optionally set AUTH_GOOGLE_* / AUTH_MICROSOFT_* for OAuth sign-in
 
 # 3. Create the database schema
@@ -115,11 +306,17 @@ npm run db:push
 # 4. Run the dev server
 npm run dev
 # open http://localhost:3000
+
+# 5. Run the tests
+npm test
 ```
 
-Without OAuth credentials you can still sign in with the built-in admin
-(`admin` / `SciPlan2026!`). Without `ANTHROPIC_API_KEY`, the final review reports
-that AI is not configured.
+Without OAuth credentials you sign in as the built-in administrator, with the
+username `admin` and the `ADMIN_PASSWORD` you set. With neither configured the
+sign-in page says that sign-in has not been set up. Without `ANTHROPIC_API_KEY`
+the wizard, the sample-size calculator and
+the feasibility check all work; the AI draft, review and protocol report that
+AI is not configured.
 
 ## Deploying on Railway
 
@@ -131,37 +328,68 @@ that AI is not configured.
    - `AUTH_SECRET` = a random secret (`openssl rand -base64 32`)
    - `ANTHROPIC_API_KEY` = your Claude API key
    - `ANTHROPIC_MODEL` = `claude-opus-4-8` (optional)
+   - `ADMIN_PASSWORD` = a password of your own, at least 12 characters
+     (`openssl rand -base64 24`). There is no default: leave it out and nobody
+     can sign in with a username. `ADMIN_USERNAME` is optional (default `admin`).
+   - `ADMIN_EMAILS` = the addresses that should be administrators when they
+     sign in with Google or Microsoft (optional, comma-separated)
    - `AUTH_GOOGLE_ID` / `AUTH_GOOGLE_SECRET` (optional, for Google sign-in)
    - `AUTH_MICROSOFT_ID` / `AUTH_MICROSOFT_SECRET` / `AUTH_MICROSOFT_TENANT`
-     (optional, for Microsoft sign-in)
-   - `ADMIN_EMAILS`, `ADMIN_USERNAME`, `ADMIN_PASSWORD` (optional overrides)
+     (optional, for Microsoft sign-in; set the tenant to your own directory's
+     tenant ID rather than `common` if you can)
 5. Configure each OAuth provider's redirect URI to
    `https://YOUR_DOMAIN/api/auth/callback/<google|microsoft-entra-id>`.
 6. Deploy. `railway.json` builds the app and runs `prisma db push` on start to
    sync the schema, then starts Next.js.
 
+Set the variables before the first deploy: at least one way to sign in has to
+be configured, or the sign-in page can only say that sign-in has not been set
+up.
+
+The schema sync on start never deletes data. If a later change to
+`prisma/schema.prisma` would drop a column or a table, the start stops with
+Prisma's warning instead of going ahead, and the previous deployment can be
+restored from Railway while you decide. Apply such a change deliberately, by
+running `npx prisma db push --accept-data-loss` against the production database
+once you have checked what it removes, or by moving the project to Prisma
+migrations.
+
 Railway sets `PORT` automatically; `next start` reads it.
+
+The review and the protocol run after the request that starts them has been
+answered, which needs a server that keeps running (as on Railway). They are not
+suited to a serverless host that stops the process once the response is sent.
 
 ## Project layout
 
 ```
 prisma/schema.prisma      User / Account / Session / Plan models
-src/auth.ts               Auth.js config (Google, Microsoft, credentials admin)
+scripts/                  Python scripts that regenerate the statistical reference values
+src/auth.ts               Auth.js config (Google, Microsoft, built-in administrator)
 src/auth.config.ts        Edge-safe auth config (used by the middleware)
 src/middleware.ts         Gates every route behind sign-in
-src/lib/admin.ts          Admin emails + credentials-admin settings
-src/lib/anthropic.ts      Claude client + finalize system prompt
-src/lib/stats.ts          Sample-size formulas (normal approximation)
-src/lib/steps.ts          Dropdown-driven wizard step definitions
+src/lib/admin.ts          Who is an administrator, and how long the built-in one's session lasts
+src/lib/adminPassword.ts  When the built-in administrator is switched on; the password check
+src/lib/rateLimit.ts      In-memory rate limiter
+src/lib/limits.ts         The limits on wrong passwords and on AI requests
+src/lib/steps.ts          The wizard: sections, questions, and which apply to which design
+src/lib/designs.ts        The study designs, their group names and reporting guidelines
+src/lib/stats/            Sample-size, power and feasibility calculations, with their tests
+src/lib/planCalc.ts       Which calculation fits which design; what the AI is told about it
+src/lib/planText.ts       The plan as text for the AI, and the fingerprints that detect edits
+src/lib/designPrompts.ts  Review checklist and protocol outline for each kind of study
+src/lib/anthropic.ts      Claude client + system prompts
+src/lib/aiJobs.ts         Runs the review and the protocol; turns failures into usable messages
+src/lib/planStore.ts      Locked reads and writes of a stored plan
 src/app/signin            Sign-in page (OAuth + admin login)
 src/app/admin             Administrator dashboard
 src/app/api/admin/users   Admin user management API
 src/app/api/plans/[id]/finalize   Final AI review/finalization endpoint
 src/app/api/plans/[id]/protocol   Full study-protocol generation
 src/app/api/ai/fill       Draft one answer, or a whole section
-src/app/api/sample-size   Sample-size calculation endpoint
 src/app/api/plans         Save / load / delete plans (per user)
 src/components/Wizard.tsx  The step wizard + final review (client)
+src/components/SampleSizePlanner.tsx  The sample-size and feasibility section (client)
 ```
 
 > SciPlan is an educational aid, not a substitute for a supervisor,

@@ -1,10 +1,15 @@
 import Link from "next/link";
-import { STEPS } from "@/lib/steps";
+import { settleStaleJobs } from "@/lib/planStore";
+import { STEPS, asPlanData } from "@/lib/steps";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import PlanCard from "@/components/PlanCard";
 
 export const dynamic = "force-dynamic";
+
+const COUNT_WORDS = ["no", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten"];
+const sectionCount = COUNT_WORDS[STEPS.length] ?? String(STEPS.length);
+const SectionCount = sectionCount.charAt(0).toUpperCase() + sectionCount.slice(1);
 
 export default async function Home() {
   const session = await auth();
@@ -22,11 +27,9 @@ export default async function Home() {
   }
 
   const plans = rows.map((p) => {
-    const d = (p.data ?? {}) as {
-      finalizeStatus?: string;
-      summary?: string;
-      protocol?: string;
-    };
+    // A review left running by a server restart is listed as failed, not as
+    // "Reviewing" for ever.
+    const d = settleStaleJobs(asPlanData(p.data), p.updatedAt);
     return {
       id: p.id,
       title: p.title,
@@ -52,7 +55,7 @@ export default async function Home() {
         <p className="mt-4 max-w-2xl text-base leading-relaxed text-slate-600">
           {user.blocked
             ? "Your account can view the plans you already created, but cannot create or edit new ones."
-            : "Six sections, from the research question to the statistical analysis plan. Answer what you want, remove what you don't, and have the AI draft anything you're stuck on — then get a review that corrects your choices and a full protocol you can hand to a supervisor."}
+            : `${SectionCount} sections, from the research question to the statistical analysis plan, with a sample-size calculation and a feasibility check that follow your study design. Answer what you want, remove what you don't, and have the AI draft anything you're stuck on — then get a review that corrects your choices and a full protocol you can hand to a supervisor.`}
         </p>
         {!user.blocked && (
           <div className="mt-6 flex flex-wrap items-center gap-4">
@@ -98,7 +101,7 @@ export default async function Home() {
 
       {/* The route through the wizard */}
       <section id="how">
-        <h2 className="eyebrow mb-4">The six sections</h2>
+        <h2 className="eyebrow mb-4">The {sectionCount} sections</h2>
         <ol className="border-t border-slate-300">
           {STEPS.map((step, i) => (
             <li
@@ -124,10 +127,14 @@ export default async function Home() {
               Review, then protocol
             </h3>
             <p className="text-sm leading-relaxed text-slate-600">
-              The AI reviews every choice, corrects what doesn&apos;t hold
-              together, and returns a finalized study. From there, generate the
-              full protocol document — background, eligibility, analysis plan,
-              data management, ethics, and what&apos;s still outstanding.
+              The AI reviews every choice against a checklist for your study
+              design, corrects what doesn&apos;t hold together, and returns a
+              finalized study. From there, generate the full protocol, laid out
+              the way the reporting guideline for that design expects — a
+              trial, a cohort or case-control study, a diagnostic accuracy
+              study, a prediction model, a systematic review or a qualitative
+              study each get their own sections — ending with what&apos;s still
+              outstanding.
             </p>
           </li>
         </ol>

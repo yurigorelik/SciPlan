@@ -5,23 +5,51 @@ import { useRouter } from "next/navigation";
 import {
   STEPS,
   REVIEW_STEP,
+  SERVER_OWNED_KEYS,
   PlanData,
+  asPlanData,
   emptyPlan,
   stepProgress,
   planProgress,
   visibleFields,
   allFields,
+  isFieldRemoved,
   isStepSkipped,
   hasValue,
+  planContext,
   type CustomFieldDef,
   type FieldDef,
   type FieldValue,
   type FinalizeStatus,
 } from "@/lib/steps";
-import SampleSizeCalculator from "./SampleSizeCalculator";
+import type { CalcState, FeasibilityState } from "@/lib/stats";
+import { withArticle } from "@/lib/designs";
+import { protocolSectionTitles } from "@/lib/designPrompts";
+import { planFingerprint, protocolFingerprint } from "@/lib/planText";
+import SampleSizePlanner from "./SampleSizePlanner";
 import Markdown from "./Markdown";
 
 const TABS = [...STEPS, REVIEW_STEP];
+
+/**
+ * What the browser sends when it saves: the plan without the AI's output and
+ * job state. Those belong to the server, which ignores them in a save anyway —
+ * leaving them out keeps every autosave small.
+ */
+function withoutServerFields(data: PlanData): PlanData {
+  const out: Record<string, unknown> = { ...data };
+  for (const key of SERVER_OWNED_KEYS) delete out[key];
+  return out as PlanData;
+}
+
+/** The AI's output and job state from a plan the server just returned. */
+function serverFields(data: PlanData): Partial<PlanData> {
+  const out: Record<string, unknown> = {};
+  for (const key of SERVER_OWNED_KEYS) out[key] = data[key];
+  return out as Partial<PlanData>;
+}
+
+const settled = (s?: FinalizeStatus) => s === "done" || s === "error";
 
 /** Marks a value the AI drafted and the student hasn't accepted yet. */
 type DraftMark = { previous: FieldValue | null };
@@ -66,6 +94,11 @@ export default function Wizard({
   const [draftError, setDraftError] = useState<string | null>(null);
 
   const pollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // The plan as it is right now, for code that finishes after a network call.
+  const latest = useRef(data);
+  useEffect(() => {
+    latest.current = data;
+  }, [data]);
 
   const isReview = current === STEPS.length;
   const step = isReview ? null : STEPS[current];
@@ -92,6 +125,17 @@ export default function Wizard({
     clearMark(`${stepId}:${key}`);
     applyValue(stepId, key, value);
   }
+
+  // The sample-size calculation and the feasibility check are part of the plan.
+  const setCalc = useCallback((calc: CalcState) => {
+    setData((prev) => ({ ...prev, calc }));
+    setDirty(true);
+  }, []);
+
+  const setFeasibility = useCallback((feasibility: FeasibilityState) => {
+    setData((prev) => ({ ...prev, feasibility }));
+    setDirty(true);
+  }, []);
 
   function clearMark(token: string) {
     setDrafted((prev) => {
@@ -259,15 +303,18 @@ export default function Wizard({
   // ── Persistence ──────────────────────────────────────────────────────────
 
   const persist = useCallback(
-    async (extra?: Partial<PlanData>): Promise<string> => {
-      const payload = { ...data, ...extra };
+    async (): Promise<string> => {
+      const payload = withoutServerFields(data);
       if (planId) {
         const res = await fetch(`/api/plans/${planId}`, {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ title: payload.title, data: payload }),
         });
-        if (!res.ok) throw new Error((await res.json()).error);
+        if (!res.ok) {
+          const json = await res.json().catch(() => ({}));
+          throw new Error(json.error || "Could not save.");
+        }
         return planId;
       }
       const res = await fetch("/api/plans", {
@@ -275,8 +322,8 @@ export default function Wizard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: payload.title, data: payload }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error);
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not save.");
       setPlanId(json.id);
       router.replace(`/plan/${json.id}`);
       return json.id as string;
@@ -288,11 +335,16 @@ export default function Wizard({
   useEffect(() => {
     if (!dirty || !planId || readOnly) return;
     const t = setTimeout(async () => {
+      const saved = data;
       try {
         setSaving(true);
         await persist();
-        setDirty(false);
-        setSaveMsg("All changes saved");
+        // An edit made while the save was in flight is still unsaved: leave
+        // the plan marked dirty so the next autosave picks it up.
+        if (latest.current === saved) {
+          setDirty(false);
+          setSaveMsg("All changes saved");
+        }
       } catch (e) {
         setSaveMsg(e instanceof Error ? e.message : "Could not save.");
       } finally {
@@ -308,11 +360,12 @@ export default function Wizard({
   }, [current]);
 
   async function save() {
+    const saved = data;
     setSaving(true);
     setSaveMsg(null);
     try {
       await persist();
-      setDirty(false);
+      if (latest.current === saved) setDirty(false);
       setSaveMsg(
         planId ? "All changes saved" : "Saved — this plan now has its own link.",
       );
@@ -333,7 +386,7 @@ export default function Wizard({
         const res = await fetch(`/api/plans/${id}`, { cache: "no-store" });
         if (res.ok) {
           const plan = await res.json();
-          const d = (plan.data as PlanData) ?? {};
+          const d = asPlanData(plan.data);
 
           if (d.finalizeStatus === "done") {
             setStatus("done");
@@ -353,18 +406,8 @@ export default function Wizard({
             );
           }
 
-          if (d.finalizeStatus === "done" || d.finalizeStatus === "error") {
-            setData((p) => ({
-              ...p,
-              summary: d.summary,
-              finalizedAt: d.finalizedAt,
-              finalizeStatus: d.finalizeStatus,
-              finalizeError: d.finalizeError,
-              protocol: d.protocol,
-              protocolAt: d.protocolAt,
-              protocolStatus: d.protocolStatus,
-              protocolError: d.protocolError,
-            }));
+          if (settled(d.finalizeStatus) || settled(d.protocolStatus)) {
+            setData((p) => ({ ...p, ...serverFields(d) }));
           }
 
           keepGoing =
@@ -394,11 +437,13 @@ export default function Wizard({
   }, []);
 
   async function finalize() {
+    const saved = data;
     setStatus("processing");
     setFinalizeError("");
-    setData((p) => ({ ...p, finalizeStatus: "processing" }));
     try {
-      const id = await persist({ finalizeStatus: "processing" });
+      // Save first, so the review sees exactly what is on screen.
+      const id = await persist();
+      if (latest.current === saved) setDirty(false);
       const res = await fetch(`/api/plans/${id}/finalize`, { method: "POST" });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
@@ -412,11 +457,12 @@ export default function Wizard({
   }
 
   async function generateProtocol() {
+    const saved = data;
     setProtocolStatus("processing");
     setProtocolError("");
-    setData((p) => ({ ...p, protocolStatus: "processing" }));
     try {
-      const id = await persist({ protocolStatus: "processing" });
+      const id = await persist();
+      if (latest.current === saved) setDirty(false);
       const res = await fetch(`/api/plans/${id}/protocol`, { method: "POST" });
       if (!res.ok) {
         const json = await res.json().catch(() => ({}));
@@ -515,11 +561,11 @@ export default function Wizard({
             const p = isReviewTab || stepSkipped ? null : stepProgress(data, STEPS[i]);
             const complete = !!p && p.total > 0 && p.filled === p.total;
             return (
-              <li key={s.id} className="min-w-0 flex-1">
+              <li key={s.id} className="min-w-0 flex-1 basis-[calc(25%-1px)] lg:basis-0">
                 <button
                   onClick={() => setCurrent(i)}
                   aria-current={isCurrent ? "step" : undefined}
-                  className={`flex h-full w-full flex-col gap-0.5 px-3 py-2 text-left transition ${
+                  className={`flex h-full w-full flex-col gap-0.5 px-2 py-2 text-left transition sm:px-3 ${
                     isCurrent
                       ? "bg-brand-700 text-white"
                       : "bg-white text-slate-700 hover:bg-citron-50"
@@ -535,7 +581,7 @@ export default function Wizard({
                     {stepSkipped && " —"}
                   </span>
                   <span
-                    className={`truncate text-[13px] font-medium ${
+                    className={`truncate text-xs font-medium sm:text-[13px] ${
                       stepSkipped && !isCurrent
                         ? "text-slate-400 line-through"
                         : ""
@@ -579,11 +625,11 @@ export default function Wizard({
         />
       ) : (
         <div
-          className={`grid gap-6 ${
+          className={
             step!.id === "sampleSize" && !skipped
-              ? "lg:grid-cols-[1fr_23rem]"
+              ? "w-full"
               : "mx-auto w-full max-w-4xl"
-          }`}
+          }
         >
           <div className="card p-0">
             {/* Section header */}
@@ -632,8 +678,37 @@ export default function Wizard({
               </div>
             ) : (
               <>
+                {step!.id === "sampleSize" && (
+                  <>
+                    <SampleSizePlanner
+                      data={data}
+                      readOnly={readOnly}
+                      onCalcChange={setCalc}
+                      onFeasibilityChange={setFeasibility}
+                      onUsePlanned={
+                        isFieldRemoved(data, "sampleSize", "targetN")
+                          ? undefined
+                          : (text) => editField("sampleSize", "targetN", text)
+                      }
+                    />
+                    <div className="px-6 pt-6">
+                      <h3 className="font-display text-lg font-semibold text-slate-900">
+                        Your decision, in your own words
+                      </h3>
+                      <p className="mt-0.5 max-w-2xl text-sm leading-relaxed text-slate-600">
+                        The calculation gives a number. Say here what you will
+                        actually aim for, and where your assumptions come from.
+                      </p>
+                    </div>
+                  </>
+                )}
+
                 {!readOnly && (
-                  <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-6 py-3">
+                  <div
+                    className={`flex flex-wrap items-center justify-between gap-3 border-b border-slate-100 bg-slate-50 px-6 py-3 ${
+                      step!.id === "sampleSize" ? "mt-4 border-t" : ""
+                    }`}
+                  >
                     <p className="text-xs text-slate-500">
                       Every question is optional. Draft one with AI, remove it, or
                       add your own.
@@ -749,25 +824,6 @@ export default function Wizard({
             </div>
           </div>
 
-          {step!.id === "sampleSize" && !skipped && (
-            <aside className="space-y-6">
-              <SampleSizeCalculator
-                onUseResult={
-                  readOnly
-                    ? undefined
-                    : (text) => {
-                        const cur = data.answers.sampleSize?.targetN;
-                        const prev = typeof cur === "string" ? cur : "";
-                        editField(
-                          "sampleSize",
-                          "targetN",
-                          `${prev ? prev + "\n" : ""}${text}`,
-                        );
-                      }
-                }
-              />
-            </aside>
-          )}
         </div>
       )}
     </div>
@@ -815,7 +871,11 @@ function FieldRow({
         />
       )}
       <div className="mb-1.5 flex items-start justify-between gap-3">
-        <label htmlFor={id} className="field-label">
+        <label
+          id={`${id}-label`}
+          htmlFor={field.type === "multiselect" ? undefined : id}
+          className="field-label"
+        >
           {field.label}
         </label>
         {!disabled && (
@@ -891,26 +951,45 @@ function FieldInput({
   onChange: (v: FieldValue) => void;
 }) {
   if (field.type === "select") {
+    const current = typeof value === "string" ? value : "";
+    const options = field.options ?? [];
+    // An answer chosen earlier that this design no longer offers stays visible,
+    // so what is stored is always what is shown.
+    const stale = current !== "" && !options.includes(current);
     return (
       <select
         id={id}
-        value={typeof value === "string" ? value : ""}
+        value={current}
         onChange={(e) => onChange(e.target.value)}
         disabled={disabled}
         className="field"
       >
         <option value="">— Select —</option>
-        {field.options?.map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
+        {stale && (
+          <option value={current}>{current} (your earlier answer)</option>
+        )}
+        {field.optionGroups
+          ? field.optionGroups.map((g) => (
+              <optgroup key={g.label} label={g.label}>
+                {g.options.map((o) => (
+                  <option key={o} value={o}>
+                    {o}
+                  </option>
+                ))}
+              </optgroup>
+            ))
+          : options.map((o) => (
+              <option key={o} value={o}>
+                {o}
+              </option>
+            ))}
       </select>
     );
   }
 
   if (field.type === "multiselect") {
     const selected = Array.isArray(value) ? value : [];
+    const offered = field.options ?? [];
     const toggle = (opt: string) =>
       onChange(
         selected.includes(opt)
@@ -918,14 +997,20 @@ function FieldInput({
           : [...selected, opt],
       );
     return (
-      <div className="flex flex-wrap gap-1.5">
-        {field.options?.map((o) => {
+      <div
+        id={id}
+        role="group"
+        aria-labelledby={`${id}-label`}
+        className="flex flex-wrap gap-1.5"
+      >
+        {[...offered, ...selected.filter((s) => !offered.includes(s))].map((o) => {
           const on = selected.includes(o);
           return (
             <button
               key={o}
               type="button"
               disabled={disabled}
+              aria-pressed={on}
               onClick={() => toggle(o)}
               className={`rounded-sm border px-2.5 py-1 text-xs transition disabled:opacity-60 ${
                 on
@@ -1081,6 +1166,22 @@ function ReviewPanel({
   const processing = status === "processing";
   const writing = protocolStatus === "processing";
 
+  const design = useMemo(() => planContext(data).design, [data]);
+  const sections = useMemo(() => protocolSectionTitles(data), [data]);
+  // Whether the plan has moved on since each document was written. Documents
+  // written before SciPlan kept track of this are left alone.
+  const reviewStale = useMemo(
+    () => !!summary && !!data.reviewOf && data.reviewOf !== planFingerprint(data),
+    [data, summary],
+  );
+  const protocolStale = useMemo(
+    () =>
+      !!protocol &&
+      !!data.protocolOf &&
+      data.protocolOf !== protocolFingerprint(data, summary),
+    [data, protocol, summary],
+  );
+
   return (
     <div className="max-w-3xl">
       <p className="eyebrow">Final step</p>
@@ -1178,6 +1279,17 @@ function ReviewPanel({
         </p>
       )}
 
+      {reviewStale && !processing && (
+        <p
+          role="status"
+          className="mt-3 border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+        >
+          {readOnly
+            ? "This plan was changed after the review below was written, so the review may not match it."
+            : "You have changed the plan since this review was written. Re-run the review so that it, and the protocol written from it, match the plan as it is now."}
+        </p>
+      )}
+
       {summary ? (
         <DocumentCard
           title="Finalized study"
@@ -1206,10 +1318,31 @@ function ReviewPanel({
           </h3>
           <p className="mt-2 max-w-2xl text-sm leading-relaxed text-slate-600">
             Turn the finalized study into the complete protocol document you
-            would hand to a supervisor or an ethics committee — background,
-            eligibility, measurement, the statistical analysis plan, data
-            management, ethics, and a checklist of what is still outstanding.
+            would hand to a supervisor or an ethics committee.{" "}
+            {design
+              ? `It is laid out for ${withArticle(design.noun)}, following ${design.guideline}.`
+              : "Choose a study design in the plan to get the sections that fit it."}
           </p>
+          <details className="mt-3 max-w-2xl text-sm text-slate-600">
+            <summary className="cursor-pointer font-medium text-brand-700 hover:text-brand-900">
+              The {sections.length} sections it will contain
+            </summary>
+            <ol className="mt-2 space-y-1 border-l-2 border-slate-200 pl-4">
+              {sections.map((s) => (
+                <li key={s}>{s}</li>
+              ))}
+            </ol>
+          </details>
+
+          {!readOnly && !writing && reviewStale && (
+            <p
+              role="status"
+              className="mt-4 border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            >
+              The review is out of date. Re-run it before generating the
+              protocol: the protocol follows the review wherever the two differ.
+            </p>
+          )}
 
           {!readOnly && (
             <button
@@ -1236,6 +1369,17 @@ function ReviewPanel({
           {protocolStatus === "error" && (
             <p className="mt-3 border border-red-300 bg-red-50 px-4 py-3 text-sm text-red-700">
               {protocolError || "The protocol could not be generated."}
+            </p>
+          )}
+
+          {protocolStale && !writing && !(reviewStale && !readOnly) && (
+            <p
+              role="status"
+              className="mt-3 border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900"
+            >
+              {readOnly
+                ? "The plan or its review was changed after the protocol below was written, so the protocol may not match them."
+                : "The review has been redone or the plan changed since this protocol was written. Regenerate it to bring it up to date."}
             </p>
           )}
 

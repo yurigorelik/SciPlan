@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { AuthError } from "next-auth";
-import { auth, signIn, oauthEnabled } from "@/auth";
+import { adminLogin, auth, signIn, oauthEnabled } from "@/auth";
+import { MIN_ADMIN_PASSWORD_LENGTH } from "@/lib/adminPassword";
+import { waitPhrase } from "@/lib/limits";
 
 export const dynamic = "force-dynamic";
 
@@ -24,20 +26,65 @@ async function credentialsSignIn(formData: FormData) {
     });
   } catch (error) {
     if (error instanceof AuthError) {
-      redirect("/signin?error=1");
+      // Same address Auth.js itself sends people to when a sign-in fails, so
+      // the page below explains every kind of failure in one place.
+      const params = new URLSearchParams({ error: error.type });
+      const { code, retryAfterSeconds } = error as AuthError & {
+        code?: string;
+        retryAfterSeconds?: number;
+      };
+      if (typeof code === "string") params.set("code", code);
+      if (typeof retryAfterSeconds === "number") {
+        params.set("wait", String(Math.ceil(retryAfterSeconds)));
+      }
+      redirect(`/signin?${params}`);
     }
     throw error;
   }
 }
 
+/** What went wrong with the last sign-in attempt, in words for the person signing in. */
+function signInProblem(
+  error?: string,
+  code?: string,
+  wait?: string,
+): string | null {
+  if (!error) return null;
+  switch (error) {
+    case "CredentialsSignin": {
+      if (code !== "too_many_attempts") return "Incorrect username or password.";
+      const seconds = Number(wait);
+      const when =
+        Number.isFinite(seconds) && seconds > 0
+          ? waitPhrase(Math.min(seconds, 3600))
+          : "in 15 minutes";
+      return `Too many sign-in attempts. Try again ${when}.`;
+    }
+    case "OAuthAccountNotLinked":
+      return "That email address already has a SciPlan account that signs in a different way. Sign in the way you did the first time.";
+    case "AccessDenied":
+      return "That account cannot be used to sign in to SciPlan.";
+    default:
+      return "Sign-in did not work. Try again, and if it keeps happening tell whoever runs this site.";
+  }
+}
+
+// What ADMIN_PASSWORD has to be before the username sign-in is offered.
+const PASSWORD_RULE = `at least ${MIN_ADMIN_PASSWORD_LENGTH} characters, and not the example password SciPlan used to be published with`;
+
 export default async function SignInPage({
   searchParams,
 }: {
-  searchParams: Promise<{ error?: string }>;
+  searchParams: Promise<{ error?: string; code?: string; wait?: string }>;
 }) {
   const session = await auth();
   if (session?.user) redirect("/plan");
-  const { error } = await searchParams;
+  const { error, code, wait } = await searchParams;
+  const problem = signInProblem(error, code, wait);
+  const anyOAuth = oauthEnabled.google || oauthEnabled.microsoft;
+  // A password is set but not accepted: say so, or whoever set it is left
+  // wondering where the username form went.
+  const passwordRejected = !adminLogin.enabled && adminLogin.reason !== "unset";
 
   return (
     <div className="mx-auto max-w-md py-8">
@@ -54,12 +101,37 @@ export default async function SignInPage({
           Plan your study.
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          Six sections from research question to analysis plan, a final AI
+          Seven sections from research question to analysis plan, a
+          sample-size and feasibility check for your study design, a final AI
           review, and a full protocol document. SciPlan is available to
           signed-in users only.
         </p>
 
-        {(oauthEnabled.google || oauthEnabled.microsoft) && (
+        {problem && (
+          <p
+            role="alert"
+            className="mt-6 border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700"
+          >
+            {problem}
+          </p>
+        )}
+
+        {!anyOAuth && !adminLogin.enabled && (
+          <div
+            role="status"
+            className="mt-6 border border-amber-300 bg-amber-50 px-3 py-2 text-sm leading-relaxed text-amber-900"
+          >
+            <p className="font-semibold">
+              Sign-in has not been set up on this site yet.
+            </p>
+            <p className="mt-1">
+              If you run it: set <code>ADMIN_PASSWORD</code> ({PASSWORD_RULE}
+              ), or configure Google or Microsoft sign-in, then redeploy.
+            </p>
+          </div>
+        )}
+
+        {anyOAuth && (
           <div className="mt-6 space-y-3">
             {oauthEnabled.google && (
               <form action={googleSignIn}>
@@ -86,7 +158,7 @@ export default async function SignInPage({
           </div>
         )}
 
-        {(oauthEnabled.google || oauthEnabled.microsoft) && (
+        {anyOAuth && adminLogin.enabled && (
           <div className="my-6 flex items-center gap-3 font-mono text-[10px] uppercase tracking-label text-slate-400">
             <span className="h-px flex-1 bg-slate-300" />
             or use a username
@@ -94,36 +166,41 @@ export default async function SignInPage({
           </div>
         )}
 
-        <form action={credentialsSignIn} className="mt-6 space-y-3">
-          {error && (
-            <p className="border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-700">
-              Incorrect username or password.
-            </p>
-          )}
-          <label className="block">
-            <span className="eyebrow">Username</span>
-            <input
-              name="username"
-              type="text"
-              autoComplete="username"
-              required
-              className="field mt-1"
-            />
-          </label>
-          <label className="block">
-            <span className="eyebrow">Password</span>
-            <input
-              name="password"
-              type="password"
-              autoComplete="current-password"
-              required
-              className="field mt-1"
-            />
-          </label>
-          <button type="submit" className="btn btn-primary w-full py-2.5">
-            Sign in
-          </button>
-        </form>
+        {/* The built-in administrator. Offered only while ADMIN_PASSWORD is set. */}
+        {adminLogin.enabled && (
+          <form action={credentialsSignIn} className="mt-6 space-y-3">
+            <label className="block">
+              <span className="eyebrow">Username</span>
+              <input
+                name="username"
+                type="text"
+                autoComplete="username"
+                required
+                className="field mt-1"
+              />
+            </label>
+            <label className="block">
+              <span className="eyebrow">Password</span>
+              <input
+                name="password"
+                type="password"
+                autoComplete="current-password"
+                required
+                className="field mt-1"
+              />
+            </label>
+            <button type="submit" className="btn btn-primary w-full py-2.5">
+              Sign in
+            </button>
+          </form>
+        )}
+
+        {anyOAuth && passwordRejected && (
+          <p className="mt-6 text-xs leading-relaxed text-slate-500">
+            Signing in with a username is switched off until{" "}
+            <code>ADMIN_PASSWORD</code> is {PASSWORD_RULE}.
+          </p>
+        )}
       </div>
       <p className="mt-4 text-center text-xs leading-relaxed text-slate-500">
         By signing in you agree that SciPlan is an educational aid, not a

@@ -18,6 +18,8 @@ export interface AdminUser {
   role: "USER" | "ADMIN";
   blocked: boolean;
   createdAt: string;
+  /** The ways this user signs in, by name: "Google", "Microsoft", … */
+  signIn: string[];
   plans: AdminPlan[];
 }
 
@@ -457,6 +459,9 @@ function UserRow({
             {user.name || "(no name)"}
           </div>
           <div className="text-xs text-slate-400">{user.email}</div>
+          <div className="text-xs text-slate-400">
+            Signs in with {user.signIn.join(" and ")}
+          </div>
         </td>
         <td className="px-4 py-3">
           <span

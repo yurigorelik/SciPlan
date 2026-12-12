@@ -1,0 +1,2498 @@
+[
+ {
+  "name": "two means d=0.500 a=0.05 p=80 sides=2 ratio=(1, 1)",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "5",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   64,
+   64
+  ],
+  "source": "statsmodels TTestIndPower, integer search",
+  "recruit": [
+   64,
+   64
+  ]
+ },
+ {
+  "name": "two means d=0.500 a=0.05 p=95 sides=2 ratio=(1, 1)",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "95",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "5",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   105,
+   105
+  ],
+  "source": "statsmodels TTestIndPower, integer search",
+  "recruit": [
+   105,
+   105
+  ]
+ },
+ {
+  "name": "two means d=0.800 a=0.05 p=80 sides=2 ratio=(1, 1)",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "8",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   26,
+   26
+  ],
+  "source": "statsmodels TTestIndPower, integer search",
+  "recruit": [
+   26,
+   26
+  ]
+ },
+ {
+  "name": "two means d=0.200 a=0.05 p=80 sides=2 ratio=(1, 1)",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "2",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   394,
+   394
+  ],
+  "source": "statsmodels TTestIndPower, integer search",
+  "recruit": [
+   394,
+   394
+  ]
+ },
+ {
+  "name": "two means d=0.333 a=0.05 p=90 sides=2 ratio=(1, 1)",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "15",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "10",
+     "sd": "30"
+    }
+   }
+  },
+  "analysed": [
+   191,
+   191
+  ],
+  "source": "statsmodels TTestIndPower, integer search",
+  "recruit": [
+   225,
+   225
+  ]
+ },
+ {
+  "name": "two means d=0.417 a=0.05 p=80 sides=2 ratio=(2, 1)",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "10",
+    "ratioIdx": "2",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "5",
+     "sd": "12"
+    }
+   }
+  },
+  "analysed": [
+   138,
+   69
+  ],
+  "source": "statsmodels TTestIndPower, integer search",
+  "recruit": [
+   154,
+   77
+  ]
+ },
+ {
+  "name": "two means d=0.417 a=0.01 p=90 sides=2 ratio=(1, 3)",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.01",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "3"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "5",
+     "sd": "12"
+    }
+   }
+  },
+  "analysed": [
+   116,
+   348
+  ],
+  "source": "statsmodels TTestIndPower, integer search",
+  "recruit": [
+   116,
+   348
+  ]
+ },
+ {
+  "name": "two means d=0.444 a=0.05 p=85 sides=1 ratio=(3, 2)",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "85",
+    "sides": "1",
+    "dropout": "20",
+    "ratioIdx": "3",
+    "ratioRef": "2"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "4",
+     "sd": "9"
+    }
+   }
+  },
+  "analysed": [
+   93,
+   62
+  ],
+  "source": "statsmodels TTestIndPower, integer search",
+  "recruit": [
+   117,
+   78
+  ]
+ },
+ {
+  "name": "two means d=1.250 a=0.05 p=90 sides=2 ratio=(1, 1)",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "1.5",
+     "sd": "1.2"
+    }
+   }
+  },
+  "analysed": [
+   15,
+   15
+  ],
+  "source": "statsmodels TTestIndPower, integer search",
+  "recruit": [
+   15,
+   15
+  ]
+ },
+ {
+  "name": "three arms, Bonferroni",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "arms": "3",
+    "adjustArms": "yes"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "5",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   78,
+   78,
+   78
+  ],
+  "source": "statsmodels TTestIndPower at alpha/2"
+ },
+ {
+  "name": "cluster trial m=20 icc=0.05",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "10",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "cluster": "yes",
+    "clusterSize": "20",
+    "icc": "0.05"
+   },
+   "inputs": {
+    "twoMeans": {
+     "diff": "4",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   260,
+   260
+  ],
+  "source": "t-test size x design effect, rounded up to whole clusters",
+  "recruit": [
+   289,
+   289
+  ],
+  "clusters": [
+   13,
+   13
+  ]
+ },
+ {
+  "name": "non-inferiority means margin=5 true=0",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "noninferiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "margin": "5",
+     "trueDiff": "0",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   64,
+   64
+  ],
+  "source": "SciPy noncentral t, one-sided alpha/2"
+ },
+ {
+  "name": "non-inferiority means margin=3 true=0",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "noninferiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "margin": "3",
+     "trueDiff": "0",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   235,
+   235
+  ],
+  "source": "SciPy noncentral t, one-sided alpha/2"
+ },
+ {
+  "name": "non-inferiority means margin=4 true=-1",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "noninferiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "margin": "4",
+     "trueDiff": "-1",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   235,
+   235
+  ],
+  "source": "SciPy noncentral t, one-sided alpha/2"
+ },
+ {
+  "name": "non-inferiority means margin=6 true=1",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "noninferiority",
+   "common": {
+    "alpha": "0.1",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "margin": "6",
+     "trueDiff": "1",
+     "sd": "12"
+    }
+   }
+  },
+  "analysed": [
+   38,
+   38
+  ],
+  "source": "SciPy noncentral t, one-sided alpha/2"
+ },
+ {
+  "name": "equivalence means margin=5 true=0",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "equivalence",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "margin": "5",
+     "trueDiff": "0",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   86,
+   86
+  ],
+  "source": "SciPy noncentral t (TOST)"
+ },
+ {
+  "name": "equivalence means margin=5 true=1",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "equivalence",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "margin": "5",
+     "trueDiff": "1",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   134,
+   134
+  ],
+  "source": "SciPy noncentral t (TOST)"
+ },
+ {
+  "name": "equivalence means margin=3 true=0",
+  "state": {
+   "method": "twoMeans",
+   "hypothesis": "equivalence",
+   "common": {
+    "alpha": "0.1",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoMeans": {
+     "margin": "3",
+     "trueDiff": "0",
+     "sd": "8"
+    }
+   }
+  },
+  "analysed": [
+   123,
+   123
+  ],
+  "source": "SciPy noncentral t (TOST)"
+ },
+ {
+  "name": "two proportions 30% vs 20% ratio=(1, 1)",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "30",
+     "pIdx": "20"
+    }
+   }
+  },
+  "analysed": [
+   294,
+   294
+  ],
+  "source": "statsmodels power_proportions_2indep, integer search",
+  "recruit": [
+   294,
+   294
+  ]
+ },
+ {
+  "name": "two proportions 30% vs 20% ratio=(1, 1)",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "10",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "30",
+     "pIdx": "20"
+    }
+   }
+  },
+  "analysed": [
+   392,
+   392
+  ],
+  "source": "statsmodels power_proportions_2indep, integer search",
+  "recruit": [
+   436,
+   436
+  ]
+ },
+ {
+  "name": "two proportions 10% vs 5% ratio=(1, 1)",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "10",
+     "pIdx": "5"
+    }
+   }
+  },
+  "analysed": [
+   435,
+   435
+  ],
+  "source": "statsmodels power_proportions_2indep, integer search",
+  "recruit": [
+   435,
+   435
+  ]
+ },
+ {
+  "name": "two proportions 50% vs 65% ratio=(2, 1)",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.01",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "2",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "50",
+     "pIdx": "65"
+    }
+   }
+  },
+  "analysed": [
+   478,
+   239
+  ],
+  "source": "statsmodels power_proportions_2indep, integer search",
+  "recruit": [
+   478,
+   239
+  ]
+ },
+ {
+  "name": "two proportions 8% vs 4% ratio=(1, 2)",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "1",
+    "dropout": "5",
+    "ratioIdx": "1",
+    "ratioRef": "2"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "8",
+     "pIdx": "4"
+    }
+   }
+  },
+  "analysed": [
+   337,
+   674
+  ],
+  "source": "statsmodels power_proportions_2indep, integer search",
+  "recruit": [
+   355,
+   710
+  ]
+ },
+ {
+  "name": "two proportions 40% vs 25% ratio=(3, 1)",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "85",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "3",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "40",
+     "pIdx": "25"
+    }
+   }
+  },
+  "analysed": [
+   339,
+   113
+  ],
+  "source": "statsmodels power_proportions_2indep, integer search",
+  "recruit": [
+   339,
+   113
+  ]
+ },
+ {
+  "name": "two proportions by relative risk 1.5",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "20",
+     "effectAs": "rr",
+     "rr": "1.5"
+    }
+   }
+  },
+  "analysed": [
+   294,
+   294
+  ],
+  "source": "statsmodels, 20% vs 30%"
+ },
+ {
+  "name": "two proportions by odds ratio 2",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "20",
+     "effectAs": "or",
+     "or": "2"
+    }
+   }
+  },
+  "analysed": [
+   172,
+   172
+  ],
+  "source": "statsmodels, 20% vs 33.3%"
+ },
+ {
+  "name": "continuity-corrected 0.3 vs 0.2 k=1",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "30.0",
+     "pIdx": "20.0",
+     "continuity": "yes"
+    }
+   }
+  },
+  "analysed": [
+   313,
+   313
+  ],
+  "source": "Fleiss, Levin & Paik closed form with continuity correction"
+ },
+ {
+  "name": "continuity-corrected 0.1 vs 0.05 k=1",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "10.0",
+     "pIdx": "5.0",
+     "continuity": "yes"
+    }
+   }
+  },
+  "analysed": [
+   474,
+   474
+  ],
+  "source": "Fleiss, Levin & Paik closed form with continuity correction"
+ },
+ {
+  "name": "continuity-corrected 0.5 vs 0.65 k=2",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "2",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "50.0",
+     "pIdx": "65.0",
+     "continuity": "yes"
+    }
+   }
+  },
+  "analysed": [
+   272,
+   136
+  ],
+  "source": "Fleiss, Levin & Paik closed form with continuity correction"
+ },
+ {
+  "name": "non-inferiority proportions 80% margin 10",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "noninferiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "80",
+     "pIdx": "80",
+     "margin": "10",
+     "outcomeIs": "good"
+    }
+   }
+  },
+  "analysed": [
+   252,
+   252
+  ],
+  "source": "closed form, unpooled variance, one-sided alpha/2"
+ },
+ {
+  "name": "non-inferiority proportions 85% margin 7.5",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "noninferiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "85",
+     "pIdx": "85",
+     "margin": "7.5",
+     "outcomeIs": "good"
+    }
+   }
+  },
+  "analysed": [
+   477,
+   477
+  ],
+  "source": "closed form, unpooled variance, one-sided alpha/2"
+ },
+ {
+  "name": "non-inferiority proportions 10% margin 5",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "noninferiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "10",
+     "pIdx": "10",
+     "margin": "5",
+     "outcomeIs": "bad"
+    }
+   }
+  },
+  "analysed": [
+   566,
+   566
+  ],
+  "source": "closed form, unpooled variance, one-sided alpha/2"
+ },
+ {
+  "name": "non-inferiority proportions 70% margin 10",
+  "state": {
+   "method": "twoProportions",
+   "hypothesis": "noninferiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoProportions": {
+     "pRef": "70",
+     "pIdx": "72",
+     "margin": "10",
+     "outcomeIs": "good"
+    }
+   }
+  },
+  "analysed": [
+   301,
+   301
+  ],
+  "source": "closed form, unpooled variance, one-sided alpha/2"
+ },
+ {
+  "name": "case-control OR=2 exposure=20% controls per case=1",
+  "state": {
+   "method": "caseControl",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "caseControl": {
+     "pRef": "20",
+     "or": "2"
+    }
+   }
+  },
+  "analysed": [
+   172,
+   172
+  ],
+  "source": "statsmodels power_proportions_2indep with exposure in cases from the odds ratio"
+ },
+ {
+  "name": "case-control OR=2 exposure=20% controls per case=2",
+  "state": {
+   "method": "caseControl",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "2"
+   },
+   "inputs": {
+    "caseControl": {
+     "pRef": "20",
+     "or": "2"
+    }
+   }
+  },
+  "analysed": [
+   126,
+   252
+  ],
+  "source": "statsmodels power_proportions_2indep with exposure in cases from the odds ratio"
+ },
+ {
+  "name": "case-control OR=2 exposure=40% controls per case=1",
+  "state": {
+   "method": "caseControl",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "caseControl": {
+     "pRef": "40",
+     "or": "2"
+    }
+   }
+  },
+  "analysed": [
+   133,
+   133
+  ],
+  "source": "statsmodels power_proportions_2indep with exposure in cases from the odds ratio"
+ },
+ {
+  "name": "case-control OR=3 exposure=10% controls per case=4",
+  "state": {
+   "method": "caseControl",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "4"
+   },
+   "inputs": {
+    "caseControl": {
+     "pRef": "10",
+     "or": "3"
+    }
+   }
+  },
+  "analysed": [
+   78,
+   312
+  ],
+  "source": "statsmodels power_proportions_2indep with exposure in cases from the odds ratio"
+ },
+ {
+  "name": "case-control OR=0.5 exposure=30% controls per case=1",
+  "state": {
+   "method": "caseControl",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "caseControl": {
+     "pRef": "30",
+     "or": "0.5"
+    }
+   }
+  },
+  "analysed": [
+   186,
+   186
+  ],
+  "source": "statsmodels power_proportions_2indep with exposure in cases from the odds ratio"
+ },
+ {
+  "name": "time to event HR=0.8 control events=15% ratio=(1, 1)",
+  "state": {
+   "method": "timeToEvent",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "timeToEvent": {
+     "hr": "0.8",
+     "eventInput": "percent",
+     "pEventRef": "15"
+    }
+   }
+  },
+  "analysed": [
+   3108,
+   3108
+  ],
+  "source": "Schoenfeld formula, exponential model for the event proportion",
+  "events": 845
+ },
+ {
+  "name": "time to event HR=0.7 control events=40% ratio=(1, 1)",
+  "state": {
+   "method": "timeToEvent",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "timeToEvent": {
+     "hr": "0.7",
+     "eventInput": "percent",
+     "pEventRef": "40"
+    }
+   }
+  },
+  "analysed": [
+   353,
+   353
+  ],
+  "source": "Schoenfeld formula, exponential model for the event proportion",
+  "events": 247
+ },
+ {
+  "name": "time to event HR=0.75 control events=30% ratio=(2, 1)",
+  "state": {
+   "method": "timeToEvent",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "2",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "timeToEvent": {
+     "hr": "0.75",
+     "eventInput": "percent",
+     "pEventRef": "30"
+    }
+   }
+  },
+  "analysed": [
+   1487,
+   744
+  ],
+  "source": "Schoenfeld formula, exponential model for the event proportion",
+  "events": 572
+ },
+ {
+  "name": "time to event HR=1.5 control events=20% ratio=(1, 1)",
+  "state": {
+   "method": "timeToEvent",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "timeToEvent": {
+     "hr": "1.5",
+     "eventInput": "percent",
+     "pEventRef": "20"
+    }
+   }
+  },
+  "analysed": [
+   395,
+   395
+  ],
+  "source": "Schoenfeld formula, exponential model for the event proportion",
+  "events": 191
+ },
+ {
+  "name": "time to event from median survival",
+  "state": {
+   "method": "timeToEvent",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "timeToEvent": {
+     "hr": "0.7",
+     "eventInput": "median",
+     "medianRef": "12.0",
+     "accrual": "24.0",
+     "followUp": "12.0"
+    }
+   }
+  },
+  "analysed": [
+   185,
+   185
+  ],
+  "source": "Schoenfeld formula, exponential survival, uniform accrual",
+  "events": 247
+ },
+ {
+  "name": "time to event non-inferiority margin 1.3",
+  "state": {
+   "method": "timeToEvent",
+   "hypothesis": "noninferiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "timeToEvent": {
+     "hrMargin": "1.3",
+     "hrTrue": "1",
+     "eventInput": "percent",
+     "pEventRef": "25"
+    }
+   }
+  },
+  "analysed": [
+   1222,
+   1222
+  ],
+  "source": "Schoenfeld formula against the margin",
+  "events": 611
+ },
+ {
+  "name": "rates 1.2 x 0.7 dispersion 0.5",
+  "state": {
+   "method": "twoRates",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoRates": {
+     "rateRef": "1.2",
+     "rateRatio": "0.7",
+     "time": "1",
+     "dispersion": "0.5"
+    }
+   }
+  },
+  "analysed": [
+   187,
+   187
+  ],
+  "source": "closed form on the log rate ratio (Zhu & Lakkis, true-rates variance)"
+ },
+ {
+  "name": "rates 0.4 x 0.75 dispersion 0",
+  "state": {
+   "method": "twoRates",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoRates": {
+     "rateRef": "0.4",
+     "rateRatio": "0.75",
+     "time": "2",
+     "dispersion": "0"
+    }
+   }
+  },
+  "analysed": [
+   371,
+   371
+  ],
+  "source": "closed form on the log rate ratio (Zhu & Lakkis, true-rates variance)"
+ },
+ {
+  "name": "rates 2.0 x 1.3 dispersion 0.3",
+  "state": {
+   "method": "twoRates",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "twoRates": {
+     "rateRef": "2.0",
+     "rateRatio": "1.3",
+     "time": "1",
+     "dispersion": "0.3"
+    }
+   }
+  },
+  "analysed": [
+   170,
+   170
+  ],
+  "source": "closed form on the log rate ratio (Zhu & Lakkis, true-rates variance)"
+ },
+ {
+  "name": "anova k=3 f=0.25",
+  "state": {
+   "method": "anova",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "anova": {
+     "effectInput": "f",
+     "groups": "3",
+     "f": "0.25"
+    }
+   }
+  },
+  "analysed": [
+   53,
+   53,
+   53
+  ],
+  "source": "statsmodels FTestAnovaPower, integer search"
+ },
+ {
+  "name": "anova k=4 f=0.25",
+  "state": {
+   "method": "anova",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "anova": {
+     "effectInput": "f",
+     "groups": "4",
+     "f": "0.25"
+    }
+   }
+  },
+  "analysed": [
+   45,
+   45,
+   45,
+   45
+  ],
+  "source": "statsmodels FTestAnovaPower, integer search"
+ },
+ {
+  "name": "anova k=3 f=0.4",
+  "state": {
+   "method": "anova",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "anova": {
+     "effectInput": "f",
+     "groups": "3",
+     "f": "0.4"
+    }
+   }
+  },
+  "analysed": [
+   22,
+   22,
+   22
+  ],
+  "source": "statsmodels FTestAnovaPower, integer search"
+ },
+ {
+  "name": "anova k=5 f=0.1",
+  "state": {
+   "method": "anova",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.01",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "anova": {
+     "effectInput": "f",
+     "groups": "5",
+     "f": "0.1"
+    }
+   }
+  },
+  "analysed": [
+   417,
+   417,
+   417,
+   417,
+   417
+  ],
+  "source": "statsmodels FTestAnovaPower, integer search"
+ },
+ {
+  "name": "anova from means 50,55,60 sd 12",
+  "state": {
+   "method": "anova",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "anova": {
+     "effectInput": "means",
+     "means": "50, 55, 60",
+     "sd": "12"
+    }
+   }
+  },
+  "analysed": [
+   29,
+   29,
+   29
+  ],
+  "source": "statsmodels FTestAnovaPower with f from the means"
+ },
+ {
+  "name": "paired means d=0.5",
+  "state": {
+   "method": "pairedMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "pairedMeans": {
+     "diff": "5",
+     "sdInput": "sdDiff",
+     "sdDiff": "10"
+    }
+   }
+  },
+  "analysed": [
+   34
+  ],
+  "source": "statsmodels TTestPower, integer search"
+ },
+ {
+  "name": "one mean d=0.5",
+  "state": {
+   "method": "oneMean",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "oneMean": {
+     "diff": "5",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   34
+  ],
+  "source": "statsmodels TTestPower, integer search"
+ },
+ {
+  "name": "paired means d=0.4",
+  "state": {
+   "method": "pairedMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "pairedMeans": {
+     "diff": "4",
+     "sdInput": "sdDiff",
+     "sdDiff": "10"
+    }
+   }
+  },
+  "analysed": [
+   68
+  ],
+  "source": "statsmodels TTestPower, integer search"
+ },
+ {
+  "name": "one mean d=0.4",
+  "state": {
+   "method": "oneMean",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "oneMean": {
+     "diff": "4",
+     "sd": "10"
+    }
+   }
+  },
+  "analysed": [
+   68
+  ],
+  "source": "statsmodels TTestPower, integer search"
+ },
+ {
+  "name": "paired means d=0.4",
+  "state": {
+   "method": "pairedMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.01",
+    "power": "80",
+    "sides": "1",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "pairedMeans": {
+     "diff": "2",
+     "sdInput": "sdDiff",
+     "sdDiff": "5"
+    }
+   }
+  },
+  "analysed": [
+   66
+  ],
+  "source": "statsmodels TTestPower, integer search"
+ },
+ {
+  "name": "one mean d=0.4",
+  "state": {
+   "method": "oneMean",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.01",
+    "power": "80",
+    "sides": "1",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "oneMean": {
+     "diff": "2",
+     "sd": "5"
+    }
+   }
+  },
+  "analysed": [
+   66
+  ],
+  "source": "statsmodels TTestPower, integer search"
+ },
+ {
+  "name": "paired means from sd and correlation",
+  "state": {
+   "method": "pairedMeans",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "pairedMeans": {
+     "diff": "4",
+     "sdInput": "sdCorr",
+     "sd": "12",
+     "corr": "0.6"
+    }
+   }
+  },
+  "analysed": [
+   59
+  ],
+  "source": "statsmodels TTestPower with SD of differences = SD*sqrt(2(1-r))"
+ },
+ {
+  "name": "correlation r=0.3",
+  "state": {
+   "method": "correlation",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "correlation": {
+     "r": "0.3"
+    }
+   }
+  },
+  "analysed": [
+   85
+  ],
+  "source": "Fisher z closed form"
+ },
+ {
+  "name": "correlation r=0.5",
+  "state": {
+   "method": "correlation",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "correlation": {
+     "r": "0.5"
+    }
+   }
+  },
+  "analysed": [
+   38
+  ],
+  "source": "Fisher z closed form"
+ },
+ {
+  "name": "correlation r=-0.2",
+  "state": {
+   "method": "correlation",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.01",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "correlation": {
+     "r": "-0.2"
+    }
+   }
+  },
+  "analysed": [
+   288
+  ],
+  "source": "Fisher z closed form"
+ },
+ {
+  "name": "correlation r=0.1",
+  "state": {
+   "method": "correlation",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "1",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "correlation": {
+     "r": "0.1"
+    }
+   }
+  },
+  "analysed": [
+   618
+  ],
+  "source": "Fisher z closed form"
+ },
+ {
+  "name": "regression tested=3 others=0 f2=0.150",
+  "state": {
+   "method": "regression",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "regression": {
+     "tested": "3",
+     "others": "0",
+     "r2": "13.043478260869565",
+     "r2Others": "0"
+    }
+   }
+  },
+  "analysed": [
+   77
+  ],
+  "source": "SciPy noncentral F, integer search"
+ },
+ {
+  "name": "regression tested=5 others=0 f2=0.150",
+  "state": {
+   "method": "regression",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "regression": {
+     "tested": "5",
+     "others": "0",
+     "r2": "13.043478260869565",
+     "r2Others": "0"
+    }
+   }
+  },
+  "analysed": [
+   92
+  ],
+  "source": "SciPy noncentral F, integer search"
+ },
+ {
+  "name": "regression tested=2 others=3 f2=0.067",
+  "state": {
+   "method": "regression",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "regression": {
+     "tested": "2",
+     "others": "3",
+     "r2": "5",
+     "r2Others": "20"
+    }
+   }
+  },
+  "analysed": [
+   193
+  ],
+  "source": "SciPy noncentral F, integer search"
+ },
+ {
+  "name": "regression tested=1 others=4 f2=0.023",
+  "state": {
+   "method": "regression",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.01",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "regression": {
+     "tested": "1",
+     "others": "4",
+     "r2": "2",
+     "r2Others": "10"
+    }
+   }
+  },
+  "analysed": [
+   518
+  ],
+  "source": "SciPy noncentral F, integer search"
+ },
+ {
+  "name": "paired proportions 40% vs 25% corr=0",
+  "state": {
+   "method": "pairedProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "pairedProportions": {
+     "p1": "40",
+     "p2": "25",
+     "corr": "0"
+    }
+   }
+  },
+  "analysed": [
+   155
+  ],
+  "source": "Connor (1987) closed form"
+ },
+ {
+  "name": "paired proportions 30% vs 20% corr=0.3",
+  "state": {
+   "method": "pairedProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "pairedProportions": {
+     "p1": "30",
+     "p2": "20",
+     "corr": "0.3"
+    }
+   }
+  },
+  "analysed": [
+   280
+  ],
+  "source": "Connor (1987) closed form"
+ },
+ {
+  "name": "paired proportions 60% vs 75% corr=0",
+  "state": {
+   "method": "pairedProportions",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.01",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "pairedProportions": {
+     "p1": "60",
+     "p2": "75",
+     "corr": "0"
+    }
+   }
+  },
+  "analysed": [
+   231
+  ],
+  "source": "Connor (1987) closed form"
+ },
+ {
+  "name": "single arm 20% vs 40% one-sided 0.05",
+  "state": {
+   "method": "oneProportion",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "1",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "oneProportion": {
+     "p0": "20",
+     "p1": "40"
+    }
+   }
+  },
+  "analysed": [
+   35
+  ],
+  "source": "brute-force exact binomial search",
+  "rule": 12
+ },
+ {
+  "name": "single arm 10% vs 30% one-sided 0.05",
+  "state": {
+   "method": "oneProportion",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "90",
+    "sides": "1",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "oneProportion": {
+     "p0": "10",
+     "p1": "30"
+    }
+   }
+  },
+  "analysed": [
+   33
+  ],
+  "source": "brute-force exact binomial search",
+  "rule": 7
+ },
+ {
+  "name": "single arm 50% vs 55% one-sided 0.025",
+  "state": {
+   "method": "oneProportion",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.025",
+    "power": "90",
+    "sides": "1",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "oneProportion": {
+     "p0": "50",
+     "p1": "55"
+    }
+   }
+  },
+  "analysed": [
+   1055
+  ],
+  "source": "brute-force exact binomial search",
+  "rule": 560
+ },
+ {
+  "name": "single arm 30% vs 20% one-sided 0.05",
+  "state": {
+   "method": "oneProportion",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "1",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "oneProportion": {
+     "p0": "30",
+     "p1": "20"
+    }
+   }
+  },
+  "analysed": [
+   119
+  ],
+  "source": "brute-force exact binomial search",
+  "rule": 27
+ },
+ {
+  "name": "estimate proportion 50% +-5 conf=95 pop=None deff=1",
+  "state": {
+   "method": "estimateProportion",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "95"
+   },
+   "inputs": {
+    "estimateProportion": {
+     "p": "50",
+     "margin": "5",
+     "deff": "1"
+    }
+   }
+  },
+  "analysed": [
+   385
+  ],
+  "source": "Cochran formula with finite-population correction and design effect",
+  "recruit": [
+   385
+  ]
+ },
+ {
+  "name": "estimate proportion 20% +-5 conf=95 pop=None deff=1",
+  "state": {
+   "method": "estimateProportion",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "20",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "95"
+   },
+   "inputs": {
+    "estimateProportion": {
+     "p": "20",
+     "margin": "5",
+     "deff": "1"
+    }
+   }
+  },
+  "analysed": [
+   246
+  ],
+  "source": "Cochran formula with finite-population correction and design effect",
+  "recruit": [
+   308
+  ]
+ },
+ {
+  "name": "estimate proportion 50% +-5 conf=95 pop=2000 deff=1",
+  "state": {
+   "method": "estimateProportion",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "95"
+   },
+   "inputs": {
+    "estimateProportion": {
+     "p": "50",
+     "margin": "5",
+     "deff": "1",
+     "population": "2000"
+    }
+   }
+  },
+  "analysed": [
+   323
+  ],
+  "source": "Cochran formula with finite-population correction and design effect",
+  "recruit": [
+   323
+  ]
+ },
+ {
+  "name": "estimate proportion 30% +-3 conf=99 pop=None deff=1.5",
+  "state": {
+   "method": "estimateProportion",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "99"
+   },
+   "inputs": {
+    "estimateProportion": {
+     "p": "30",
+     "margin": "3",
+     "deff": "1.5"
+    }
+   }
+  },
+  "analysed": [
+   2323
+  ],
+  "source": "Cochran formula with finite-population correction and design effect",
+  "recruit": [
+   2323
+  ]
+ },
+ {
+  "name": "estimate proportion 10% +-2 conf=90 pop=5000 deff=2",
+  "state": {
+   "method": "estimateProportion",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "10",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "90"
+   },
+   "inputs": {
+    "estimateProportion": {
+     "p": "10",
+     "margin": "2",
+     "deff": "2",
+     "population": "5000"
+    }
+   }
+  },
+  "analysed": [
+   1086
+  ],
+  "source": "Cochran formula with finite-population correction and design effect",
+  "recruit": [
+   1207
+  ]
+ },
+ {
+  "name": "estimate mean sd=12 +-2",
+  "state": {
+   "method": "estimateMean",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "95"
+   },
+   "inputs": {
+    "estimateMean": {
+     "sd": "12",
+     "margin": "2",
+     "deff": "1"
+    }
+   }
+  },
+  "analysed": [
+   139
+  ],
+  "source": "normal-approximation precision formula"
+ },
+ {
+  "name": "estimate mean sd=15 +-1",
+  "state": {
+   "method": "estimateMean",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "95"
+   },
+   "inputs": {
+    "estimateMean": {
+     "sd": "15",
+     "margin": "1",
+     "deff": "1",
+     "population": "3000"
+    }
+   }
+  },
+  "analysed": [
+   672
+  ],
+  "source": "normal-approximation precision formula"
+ },
+ {
+  "name": "estimate mean sd=8 +-0.5",
+  "state": {
+   "method": "estimateMean",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "90"
+   },
+   "inputs": {
+    "estimateMean": {
+     "sd": "8",
+     "margin": "0.5",
+     "deff": "2"
+    }
+   }
+  },
+  "analysed": [
+   1386
+  ],
+  "source": "normal-approximation precision formula"
+ },
+ {
+  "name": "diagnostic se=90 sp=85 +-5 prev=20",
+  "state": {
+   "method": "diagnostic",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "95"
+   },
+   "inputs": {
+    "diagnostic": {
+     "se": "90",
+     "sp": "85",
+     "margin": "5",
+     "prev": "20"
+    }
+   }
+  },
+  "analysed": null,
+  "source": "Buderer (1996) formula",
+  "total": 692,
+  "needSe": 139,
+  "needSp": 196
+ },
+ {
+  "name": "diagnostic se=80 sp=95 +-5 prev=50",
+  "state": {
+   "method": "diagnostic",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "95"
+   },
+   "inputs": {
+    "diagnostic": {
+     "se": "80",
+     "sp": "95",
+     "margin": "5",
+     "prev": "50"
+    }
+   }
+  },
+  "analysed": null,
+  "source": "Buderer (1996) formula",
+  "total": 492,
+  "needSe": 246,
+  "needSp": 73
+ },
+ {
+  "name": "diagnostic se=95 sp=90 +-3 prev=10",
+  "state": {
+   "method": "diagnostic",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "95"
+   },
+   "inputs": {
+    "diagnostic": {
+     "se": "95",
+     "sp": "90",
+     "margin": "3",
+     "prev": "10"
+    }
+   }
+  },
+  "analysed": null,
+  "source": "Buderer (1996) formula",
+  "total": 2028,
+  "needSe": 203,
+  "needSp": 385
+ },
+ {
+  "name": "diagnostic se=70 sp=70 +-7.5 prev=30",
+  "state": {
+   "method": "diagnostic",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1",
+    "conf": "90"
+   },
+   "inputs": {
+    "diagnostic": {
+     "se": "70",
+     "sp": "70",
+     "margin": "7.5",
+     "prev": "30"
+    }
+   }
+  },
+  "analysed": null,
+  "source": "Buderer (1996) formula",
+  "total": 337,
+  "needSe": 102,
+  "needSp": 102
+ },
+ {
+  "name": "prediction model prev=17.4% params=24 r2=0.288",
+  "state": {
+   "method": "predictionModel",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "predictionModel": {
+     "prev": "17.4",
+     "params": "24",
+     "r2Input": "known",
+     "r2": "0.288"
+    }
+   }
+  },
+  "analysed": null,
+  "source": "Riley et al. criteria (pmsampsize)",
+  "total": 662
+ },
+ {
+  "name": "prediction model prev=10% params=10 r2=None",
+  "state": {
+   "method": "predictionModel",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "predictionModel": {
+     "prev": "10",
+     "params": "10"
+    }
+   }
+  },
+  "analysed": null,
+  "source": "Riley et al. criteria (pmsampsize)",
+  "total": 1205
+ },
+ {
+  "name": "prediction model prev=30% params=15 r2=0.2",
+  "state": {
+   "method": "predictionModel",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "predictionModel": {
+     "prev": "30",
+     "params": "15",
+     "r2Input": "known",
+     "r2": "0.2"
+    }
+   }
+  },
+  "analysed": null,
+  "source": "Riley et al. criteria (pmsampsize)",
+  "total": 597
+ },
+ {
+  "name": "prediction model prev=5% params=8 r2=None",
+  "state": {
+   "method": "predictionModel",
+   "hypothesis": "superiority",
+   "common": {
+    "alpha": "0.05",
+    "power": "80",
+    "sides": "2",
+    "dropout": "0",
+    "ratioIdx": "1",
+    "ratioRef": "1"
+   },
+   "inputs": {
+    "predictionModel": {
+     "prev": "5",
+     "params": "8"
+    }
+   }
+  },
+  "analysed": null,
+  "source": "Riley et al. criteria (pmsampsize)",
+  "total": 1425
+ }
+]

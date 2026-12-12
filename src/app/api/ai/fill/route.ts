@@ -7,9 +7,12 @@ import {
   DRAFT_SYSTEM_PROMPT,
   SECTION_DRAFT_SYSTEM_PROMPT,
 } from "@/lib/anthropic";
+import { describeAiError } from "@/lib/aiJobs";
+import { aiDrafts, tooManyRequests } from "@/lib/limits";
+import { buildPlanText } from "@/lib/planText";
 import {
   STEPS,
-  buildPlanText,
+  asPlanData,
   findField,
   hasValue,
   visibleFields,
@@ -64,11 +67,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Invalid JSON body." }, { status: 400 });
   }
 
-  const plan = body.plan;
   const stepId = body.stepId;
-  if (!plan || typeof plan !== "object" || !stepId) {
+  if (!body.plan || typeof body.plan !== "object" || !stepId) {
     return NextResponse.json({ error: "Missing plan or step." }, { status: 400 });
   }
+  const plan = asPlanData(body.plan);
   const step = STEPS.find((s) => s.id === stepId);
   if (!step) {
     return NextResponse.json({ error: "Unknown step." }, { status: 400 });
@@ -90,6 +93,9 @@ export async function POST(req: NextRequest) {
     if (!field) {
       return NextResponse.json({ error: "Unknown question." }, { status: 400 });
     }
+    // Counted only now that the request is about to reach the AI.
+    const allowed = aiDrafts.take(session.user.id);
+    if (!allowed.ok) return tooManyRequests("AI drafts", allowed);
     try {
       const msg = await client.messages.create({
         model: MODEL,
@@ -117,6 +123,18 @@ export async function POST(req: NextRequest) {
           },
         ],
       });
+      if (msg.stop_reason === "refusal") {
+        return NextResponse.json(
+          { error: "The AI declined to draft this answer. Write it yourself, or change the plan and try again." },
+          { status: 502 },
+        );
+      }
+      if (msg.stop_reason === "max_tokens") {
+        return NextResponse.json(
+          { error: "The draft was cut off before it was finished. Try again." },
+          { status: 502 },
+        );
+      }
       const text = textOf(msg.content);
       const value = coerce(field, text);
       if (value === null) {
@@ -128,7 +146,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ value });
     } catch (err) {
       return NextResponse.json(
-        { error: err instanceof Error ? err.message : "Drafting failed." },
+        { error: describeAiError(err, "the draft") },
         { status: 502 },
       );
     }
@@ -143,6 +161,9 @@ export async function POST(req: NextRequest) {
   if (!pending.length) {
     return NextResponse.json({ values: {} });
   }
+
+  const allowed = aiDrafts.take(session.user.id);
+  if (!allowed.ok) return tooManyRequests("AI drafts", allowed);
 
   try {
     const msg = await client.messages.create({
@@ -173,6 +194,12 @@ export async function POST(req: NextRequest) {
       ],
     });
 
+    if (msg.stop_reason === "refusal") {
+      return NextResponse.json(
+        { error: "The AI declined to draft this section. Fill it in yourself, or change the plan and try again." },
+        { status: 502 },
+      );
+    }
     const parsed = parseAnswers(textOf(msg.content));
     const values: Record<string, FieldValue> = {};
     for (const field of pending) {
@@ -184,7 +211,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ values });
   } catch (err) {
     return NextResponse.json(
-      { error: err instanceof Error ? err.message : "Drafting failed." },
+      { error: describeAiError(err, "the draft") },
       { status: 502 },
     );
   }
