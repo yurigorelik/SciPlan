@@ -1,6 +1,8 @@
 import { redirect } from "next/navigation";
 import { getAdminSession } from "@/lib/auth-helpers";
 import { prisma } from "@/lib/prisma";
+import { settleStaleJobs } from "@/lib/planStore";
+import { asPlanData } from "@/lib/steps";
 import AdminDashboard, {
   type AdminUser,
   type AdminResearch,
@@ -9,8 +11,9 @@ import AdminDashboard, {
 
 export const dynamic = "force-dynamic";
 
-function planStatus(data: unknown): { status: ResearchStatus; summary: string } {
-  const d = (data ?? {}) as { finalizeStatus?: string; summary?: string };
+function planStatus(data: unknown, updatedAt: Date): { status: ResearchStatus; summary: string } {
+  // A review left running by a server restart counts as failed.
+  const d = settleStaleJobs(asPlanData(data), updatedAt);
   const summary = typeof d.summary === "string" ? d.summary : "";
   if (d.finalizeStatus === "processing") return { status: "processing", summary };
   if (d.finalizeStatus === "error") return { status: "error", summary };
@@ -65,12 +68,12 @@ export default async function AdminPage() {
         id: p.id,
         title: p.title,
         updatedAt: p.updatedAt.toISOString(),
-        finalized: planStatus(p.data).status === "done",
+        finalized: planStatus(p.data, p.updatedAt).status === "done",
       })),
     }));
 
     research = planRows.map((p) => {
-      const { status, summary } = planStatus(p.data);
+      const { status, summary } = planStatus(p.data, p.updatedAt);
       return {
         id: p.id,
         title: p.title,

@@ -125,6 +125,12 @@ export async function POST(req: NextRequest) {
           { status: 502 },
         );
       }
+      if (msg.stop_reason === "max_tokens") {
+        return NextResponse.json(
+          { error: "The draft was cut off before it was finished. Try again." },
+          { status: 502 },
+        );
+      }
       const text = textOf(msg.content);
       const value = coerce(field, text);
       if (value === null) {

@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { STEPS } from "@/lib/steps";
+import { settleStaleJobs } from "@/lib/planStore";
+import { STEPS, asPlanData } from "@/lib/steps";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import PlanCard from "@/components/PlanCard";
@@ -26,11 +27,9 @@ export default async function Home() {
   }
 
   const plans = rows.map((p) => {
-    const d = (p.data ?? {}) as {
-      finalizeStatus?: string;
-      summary?: string;
-      protocol?: string;
-    };
+    // A review left running by a server restart is listed as failed, not as
+    // "Reviewing" for ever.
+    const d = settleStaleJobs(asPlanData(p.data), p.updatedAt);
     return {
       id: p.id,
       title: p.title,

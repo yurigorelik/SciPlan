@@ -561,11 +561,11 @@ export default function Wizard({
             const p = isReviewTab || stepSkipped ? null : stepProgress(data, STEPS[i]);
             const complete = !!p && p.total > 0 && p.filled === p.total;
             return (
-              <li key={s.id} className="min-w-0 flex-1">
+              <li key={s.id} className="min-w-0 flex-1 basis-[calc(25%-1px)] lg:basis-0">
                 <button
                   onClick={() => setCurrent(i)}
                   aria-current={isCurrent ? "step" : undefined}
-                  className={`flex h-full w-full flex-col gap-0.5 px-3 py-2 text-left transition ${
+                  className={`flex h-full w-full flex-col gap-0.5 px-2 py-2 text-left transition sm:px-3 ${
                     isCurrent
                       ? "bg-brand-700 text-white"
                       : "bg-white text-slate-700 hover:bg-citron-50"
@@ -581,7 +581,7 @@ export default function Wizard({
                     {stepSkipped && " —"}
                   </span>
                   <span
-                    className={`truncate text-[13px] font-medium ${
+                    className={`truncate text-xs font-medium sm:text-[13px] ${
                       stepSkipped && !isCurrent
                         ? "text-slate-400 line-through"
                         : ""
@@ -871,7 +871,11 @@ function FieldRow({
         />
       )}
       <div className="mb-1.5 flex items-start justify-between gap-3">
-        <label htmlFor={id} className="field-label">
+        <label
+          id={`${id}-label`}
+          htmlFor={field.type === "multiselect" ? undefined : id}
+          className="field-label"
+        >
           {field.label}
         </label>
         {!disabled && (
@@ -993,7 +997,12 @@ function FieldInput({
           : [...selected, opt],
       );
     return (
-      <div className="flex flex-wrap gap-1.5">
+      <div
+        id={id}
+        role="group"
+        aria-labelledby={`${id}-label`}
+        className="flex flex-wrap gap-1.5"
+      >
         {[...offered, ...selected.filter((s) => !offered.includes(s))].map((o) => {
           const on = selected.includes(o);
           return (
@@ -1001,6 +1010,7 @@ function FieldInput({
               key={o}
               type="button"
               disabled={disabled}
+              aria-pressed={on}
               onClick={() => toggle(o)}
               className={`rounded-sm border px-2.5 py-1 text-xs transition disabled:opacity-60 ${
                 on
