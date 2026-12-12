@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse, after } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
-import { getAnthropic, MODEL, FINALIZE_SYSTEM_PROMPT } from "@/lib/anthropic";
-import { asPlanData, buildPlanText, type PlanData } from "@/lib/steps";
+import { getAnthropic, FINALIZE_SYSTEM_PROMPT } from "@/lib/anthropic";
+import { describeAiError, generateDocument } from "@/lib/aiJobs";
+import { reviewChecklist } from "@/lib/designPrompts";
+import { settleStaleJobs, updatePlanData } from "@/lib/planStore";
+import { buildPlanText, planFingerprint } from "@/lib/planText";
+import type { PlanData } from "@/lib/steps";
 
 export const runtime = "nodejs";
 export const maxDuration = 300;
@@ -47,83 +50,68 @@ export async function POST(
     );
   }
 
-  const data = asPlanData(plan.data);
-  const planText = buildPlanText({ ...data, title: plan.title });
-
-  // Mark the plan as processing right away.
-  const processingData: PlanData = {
-    ...data,
-    title: plan.title,
-    finalizeStatus: "processing",
-    finalizeError: undefined,
-  };
-  await prisma.plan.update({
-    where: { id },
-    data: { data: processingData as unknown as Prisma.InputJsonValue },
+  // Claim the job and take the plan it will review in one locked step, so two
+  // requests arriving together cannot both start a review.
+  const job: { data?: PlanData } = {};
+  const claimed = await updatePlanData(id, (current) => {
+    const settled = settleStaleJobs(current, plan.updatedAt);
+    // A review is already running: don't start a second one, just keep waiting.
+    if (settled.finalizeStatus === "processing") return current;
+    job.data = settled;
+    return {
+      ...settled,
+      finalizeStatus: "processing",
+      finalizeError: undefined,
+      finalizeStartedAt: new Date().toISOString(),
+    };
   });
+  if (!claimed) {
+    return NextResponse.json({ error: "Not found." }, { status: 404 });
+  }
+  if (!job.data) {
+    return NextResponse.json({ status: "processing" });
+  }
+
+  const planData = { ...job.data, title: plan.title };
+  const reviewOf = planFingerprint(planData);
+  const userPrompt = [
+    "Here is the student's completed study plan (their selections and notes):",
+    "",
+    buildPlanText(planData),
+    "",
+    reviewChecklist(planData),
+    "",
+    "Review and finalize it as instructed.",
+  ].join("\n");
 
   // Run the AI call after the response is sent. Railway runs a persistent
   // Node server, so this completes even though the client isn't waiting.
   after(async () => {
     try {
-      const userPrompt = [
-        "Here is the student's completed study plan (their selections and notes):",
-        "",
-        planText,
-        "",
-        "Review and finalize it as instructed.",
-      ].join("\n");
-
-      const msg = await client.messages.create({
-        model: MODEL,
-        max_tokens: 4000,
-        thinking: { type: "adaptive" },
-        system: [
-          {
-            type: "text",
-            text: FINALIZE_SYSTEM_PROMPT,
-            cache_control: { type: "ephemeral" },
-          },
-        ],
-        messages: [{ role: "user", content: userPrompt }],
+      const summary = await generateDocument(client, {
+        system: FINALIZE_SYSTEM_PROMPT,
+        prompt: userPrompt,
+        maxTokens: 16000,
+        what: "the review",
       });
-
-      const summary = msg.content
-        .map((b) => (b.type === "text" ? b.text : ""))
-        .join("")
-        .trim();
-
-      // Re-read to avoid clobbering edits made while the AI was running.
-      const fresh = await prisma.plan.findUnique({ where: { id } });
-      const freshData = fresh ? asPlanData(fresh.data) : processingData;
-      const doneData: PlanData = {
-        ...freshData,
+      // Written under a lock, onto whatever the plan holds now, so edits made
+      // while the AI was running are kept.
+      await updatePlanData(id, (current) => ({
+        ...current,
         summary,
+        reviewOf,
         finalizedAt: new Date().toISOString(),
         finalizeStatus: "done",
         finalizeError: undefined,
-      };
-      await prisma.plan.update({
-        where: { id },
-        data: { data: doneData as unknown as Prisma.InputJsonValue },
-      });
+      }));
     } catch (err) {
-      const message =
-        err instanceof Error ? err.message : "The AI review failed.";
-      const fresh = await prisma.plan.findUnique({ where: { id } }).catch(() => null);
-      const freshData = fresh ? asPlanData(fresh.data) : processingData;
-      await prisma.plan
-        .update({
-          where: { id },
-          data: {
-            data: {
-              ...freshData,
-              finalizeStatus: "error",
-              finalizeError: message,
-            } as unknown as Prisma.InputJsonValue,
-          },
-        })
-        .catch(() => {});
+      console.error(`[finalize ${id}]`, err);
+      const message = describeAiError(err, "the review");
+      await updatePlanData(id, (current) => ({
+        ...current,
+        finalizeStatus: "error",
+        finalizeError: message,
+      })).catch(() => null);
     }
   });
 

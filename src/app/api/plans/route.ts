@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { auth } from "@/auth";
+import { withoutServerFields } from "@/lib/planStore";
 
 export const runtime = "nodejs";
 
@@ -36,7 +37,9 @@ export async function POST(req: NextRequest) {
     const plan = await prisma.plan.create({
       data: {
         title: body.title?.slice(0, 200) || "Untitled research plan",
-        data: (body.data ?? {}) as Prisma.InputJsonValue,
+        // A new plan has no AI output yet; anything of that kind in the
+        // request is ignored.
+        data: withoutServerFields(body.data) as unknown as Prisma.InputJsonValue,
         userId: dbUser.id,
       },
     });

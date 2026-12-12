@@ -54,7 +54,8 @@ export default async function SignInPage({
           Plan your study.
         </h1>
         <p className="mt-2 text-sm leading-relaxed text-slate-600">
-          Six sections from research question to analysis plan, a final AI
+          Seven sections from research question to analysis plan, a
+          sample-size and feasibility check for your study design, a final AI
           review, and a full protocol document. SciPlan is available to
           signed-in users only.
         </p>

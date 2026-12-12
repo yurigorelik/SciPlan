@@ -2,7 +2,8 @@ import Link from "next/link";
 import Wizard from "@/components/Wizard";
 import { prisma } from "@/lib/prisma";
 import { auth } from "@/auth";
-import { emptyPlan, PlanData } from "@/lib/steps";
+import { settledPlanData } from "@/lib/planStore";
+import type { PlanData } from "@/lib/steps";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +17,7 @@ export default async function PlanPage({
   const user = session!.user; // middleware guarantees sign-in
 
   let plan:
-    | { id: string; title: string; data: unknown; userId: string }
+    | { id: string; title: string; data: unknown; userId: string; updatedAt: Date }
     | null = null;
   try {
     plan = await prisma.plan.findUnique({ where: { id } });
@@ -43,11 +44,9 @@ export default async function PlanPage({
     );
   }
 
-  const data: PlanData = {
-    ...emptyPlan(),
-    ...(plan.data as PlanData),
-    title: plan.title,
-  };
+  // A review or protocol left "processing" by a server restart is shown as
+  // failed, with a way to start it again.
+  const data: PlanData = { ...(await settledPlanData(plan)), title: plan.title };
 
   // Read-only when: a blocked user views their own plan, or an admin views
   // someone else's plan.

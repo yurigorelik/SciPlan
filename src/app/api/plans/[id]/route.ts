@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { Prisma } from "@prisma/client";
 import { auth } from "@/auth";
+import { applyClientSave, settledPlanData, updatePlanData } from "@/lib/planStore";
 
 export const runtime = "nodejs";
 
@@ -21,7 +21,9 @@ export async function GET(
     if (plan.userId !== session.user.id && session.user.role !== "ADMIN") {
       return NextResponse.json({ error: "Forbidden." }, { status: 403 });
     }
-    return NextResponse.json(plan);
+    // Jobs left "processing" by a restart are reported as failed, so the page
+    // polling this endpoint never waits forever.
+    return NextResponse.json({ ...plan, data: await settledPlanData(plan) });
   } catch {
     return NextResponse.json(
       { error: "Could not load plan. Is the database configured?" },
@@ -69,15 +71,16 @@ export async function PUT(
   }
 
   try {
-    const plan = await prisma.plan.update({
-      where: { id },
-      data: {
-        ...(body.title ? { title: body.title.slice(0, 200) } : {}),
-        ...(body.data !== undefined
-          ? { data: body.data as Prisma.InputJsonValue }
-          : {}),
-      },
-    });
+    // The AI's output and the state of its background jobs belong to the
+    // server: a save from the browser keeps them exactly as stored, so an
+    // autosave can never undo a review that finished a moment earlier.
+    const title = typeof body.title === "string" && body.title ? body.title.slice(0, 200) : undefined;
+    const plan = await updatePlanData(
+      id,
+      (current) => (body.data !== undefined ? applyClientSave(current, body.data) : current),
+      title,
+    );
+    if (!plan) return NextResponse.json({ error: "Not found." }, { status: 404 });
     return NextResponse.json({ id: plan.id, updatedAt: plan.updatedAt });
   } catch {
     return NextResponse.json(

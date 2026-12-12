@@ -6,7 +6,7 @@ import { auth, signOut } from "@/auth";
 export const metadata: Metadata = {
   title: "SciPlan — Plan your research, step by step",
   description:
-    "An interactive guide for students to plan research: question, design, definitions, sample size, resources, and statistical methods — with a final AI review, a generated protocol, and built-in calculators.",
+    "An interactive guide for students planning clinical and epidemiological research: question, literature, design, participants, variables, sample size and feasibility, and statistical methods — with an AI review and a generated protocol that follow the study design.",
 };
 
 async function signOutAction() {
