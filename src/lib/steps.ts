@@ -1307,6 +1307,27 @@ export type FieldValue = string | string[];
 /** Whether an answer read from an uploaded paper was stated there, or proposed because it was silent. */
 export type AnswerBasis = "paper" | "suggested";
 
+/** One number the sample-size calculator was given from an uploaded paper. */
+export interface PaperCalcItem {
+  key: string;
+  /** An input of the calculation itself, or one of the study settings. */
+  scope: "input" | "setting";
+  label: string;
+  /** The value as it was put into the calculator. */
+  value: string;
+  /** The value as a reader would write it: "30%", "0.75", "Two-sided". */
+  shown: string;
+  /** Where the paper gives it, in the AI's words. */
+  from: string;
+}
+
+/** The calculator inputs taken from an uploaded paper that have not been checked yet. */
+export interface PaperCalcNote {
+  /** The calculation they belong to. */
+  method: string;
+  items: PaperCalcItem[];
+}
+
 export type FinalizeStatus = "idle" | "processing" | "done" | "error";
 
 /**
@@ -1332,10 +1353,12 @@ export type PlanData = {
   skippedSteps?: string[];
   // stepId -> questions the student added themselves.
   customFields?: Record<string, CustomFieldDef[]>;
-  // A plan started from an uploaded paper: the paper, and the answers taken
-  // from it that the student has not yet checked ("<stepId>:<fieldKey>").
+  // A plan started from an uploaded paper: the paper, the answers taken from
+  // it that the student has not yet checked ("<stepId>:<fieldKey>"), and the
+  // numbers it gave the sample-size calculator.
   paperSource?: string;
   paperMarks?: Record<string, AnswerBasis>;
+  paperCalc?: PaperCalcNote;
   // The sample-size calculation and the feasibility check, as typed.
   calc?: CalcState;
   feasibility?: FeasibilityState;

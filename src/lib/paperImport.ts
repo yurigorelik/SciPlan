@@ -2,20 +2,27 @@
 // article or protocol, and what is done with its answers.
 //
 // The wizard's questions depend on the study being planned, so the document is
-// read in two passes. The first settles the handful of answers that decide
-// which questions exist at all (the kind of question, the design, the types of
-// the outcome and exposure). The second answers every question that applies to
-// that study. Everything here is pure: the route does the talking to the AI.
+// read in passes. The first settles the handful of answers that decide which
+// questions exist at all, and which sample-size calculation fits: the kind of
+// question, the design, the types of the outcome and exposure. The second
+// answers every question that applies to that study, while a third fills in
+// the calculator (see paperCalc.ts). Everything here is pure: the wording of
+// the requests is in paperPrompts.ts, and the route does the talking to the AI.
 
-import { coerce, describeField } from "./aiAnswers";
+import { clip, coerce, parseAnswerBlocks, unescapeXml } from "./aiAnswers";
+import { type ImportedCalc, calcFitsPlan, stillFromPaper } from "./paperCalc";
+import { asCalcState } from "./stats";
 import {
   type AnswerBasis,
   type FieldDef,
   type FieldValue,
+  type PaperCalcItem,
   type PlanData,
   STEPS,
   activeSteps,
+  emptyPlan,
   hasValue,
+  planContext,
   visibleFields,
 } from "./steps";
 
@@ -39,23 +46,81 @@ export interface ImportedAnswer {
 /** stepId -> fieldKey -> the answer taken from the document. */
 export type ImportedAnswers = Record<string, Record<string, ImportedAnswer>>;
 
+/** What the server returns once a paper has been read. */
+export interface PaperImportResult {
+  /** A working title for the new plan. */
+  title: string;
+  /** The document that was read, as a short citation. */
+  source: string;
+  answers: ImportedAnswers;
+  paper: number;
+  suggested: number;
+  /** The sample-size calculator filled in from the document, where it gives the numbers. */
+  calc: ImportedCalc | null;
+  /** The AI's reply was cut short or held no answers, so some questions were not reached. */
+  incomplete: boolean;
+}
+
 /** The largest PDF accepted. The AI service takes 32 MB per request, base64 included. */
 export const MAX_PDF_BYTES = 20 * 1024 * 1024;
 
-/** The answers that decide which other questions are asked, in the order they build on each other. */
+/**
+ * The answers that decide which other questions are asked and which
+ * sample-size calculation fits, in the order they build on each other.
+ */
 const FRAME_FIELDS: [stepId: string, key: string][] = [
   ["question", "questionType"],
+  ["question", "direction"],
   ["design", "design"],
   ["design", "dataSource"],
+  ["design", "allocationUnit"],
   ["definitions", "primaryOutcomeType"],
   ["definitions", "exposureType"],
 ];
+
+/**
+ * Answers about the student's own study, which no document can give. A paper's
+ * ethics approval and registration cover the paper's study: copied into a new
+ * plan they would end up in a protocol as claims about a study that has
+ * neither. They are never asked of the AI, and never taken from what it sends.
+ */
+const OWN_STUDY = ["participants.ethics", "participants.registration"];
+
+/**
+ * Where those answers start instead. Approval is still to be applied for. So is
+ * registration where it is the rule — for a trial and for a review; for other
+ * studies it is the student's decision, and is left open.
+ */
+function ownStudyDefaults(plan: PlanData): Record<string, string> {
+  const { design, family, question } = planContext(plan);
+  const registered =
+    family === "review" || question === "synthesis" || !!design?.randomized || !!design?.interventional;
+  return {
+    "participants.ethics": "Not yet submitted",
+    ...(registered ? { "participants.registration": "Planned — not yet registered" } : {}),
+  };
+}
+
+/** What the student has done themselves, which the document cannot know: left for them. */
+const LEFT_TO_STUDENT = new Set(["literature.databases"]);
+
+/** Answers that are a proposal for the student's study however the AI labels them. */
+const ALWAYS_SUGGESTED = new Set(["literature.gap"]);
+
+/** Answers that are only worth having when they are printed in the document. */
+const PAPER_ONLY = new Set(["literature.links"]);
 
 const questionId = (stepId: string, key: string) => `${stepId}.${key}`;
 
 /** The plan the import starts from. */
 export function importBase(plan: PlanData, mode: ImportMode): PlanData {
-  return mode === "replace" ? { ...plan, answers: {} } : plan;
+  if (mode !== "replace") return plan;
+  // The calculation belongs to the study being replaced. The feasibility check
+  // stays: it is about what the student's own setting can deliver.
+  const base: PlanData = { ...plan, answers: {} };
+  delete base.calc;
+  delete base.paperCalc;
+  return base;
 }
 
 /** Every unanswered question that is part of this plan as it stands. */
@@ -72,61 +137,51 @@ export function openQuestions(plan: PlanData): ImportQuestion[] {
   return out;
 }
 
+/** The unanswered questions a document can answer. */
+export function paperQuestions(plan: PlanData): ImportQuestion[] {
+  return openQuestions(plan).filter((q) => !OWN_STUDY.includes(q.id) && !LEFT_TO_STUDENT.has(q.id));
+}
+
 /** The unanswered questions that decide which other questions are asked. */
 export function frameQuestions(plan: PlanData): ImportQuestion[] {
-  const open = new Map(openQuestions(plan).map((q) => [q.id, q]));
+  const open = new Map(paperQuestions(plan).map((q) => [q.id, q]));
   return FRAME_FIELDS.map(([stepId, key]) => open.get(questionId(stepId, key))).filter(
     (q): q is ImportQuestion => !!q,
   );
 }
 
-const TEXT_SHAPE =
-  "answer in free text (one short phrase or sentence, with the document's own figures and terms)";
-const PARAGRAPH_SHAPE =
-  "answer in free text: as specific as the document allows, in at most about 100 words; put separate items (criteria, variables, time points) on separate lines";
-
-/** Guidance for questions that mean something particular when the plan starts from a document. */
-const SPECIAL_SHAPES: Record<string, string> = {
-  "literature.links":
-    "give the DOI or web address of this document if it shows one, and nothing else; if it shows none, leave this question out",
-  "literature.evidence":
-    "give the document's citation (authors, year, title, journal) on the first line, then a summary of its design, sample size, main results and effect sizes with the figures it reports, in at most about 200 words",
-  "literature.gap":
-    "say what this document leaves unanswered — its stated limitations and suggestions for future research — that a similar new study could address",
-  "literature.databases":
-    "choose the databases the document says were searched; if it describes no literature search, leave this question out",
+/** The longest free-text answer kept, in characters. */
+const TEXT_LIMIT = 500;
+const PARAGRAPH_LIMIT = 3000;
+const LIMITS: Record<string, number> = {
+  // The summary of the paper, which the AI review later checks the plan against.
+  "literature.evidence": 4000,
 };
 
-/** The questions as put to the AI, under the heading of their section. */
-export function describeQuestions(questions: ImportQuestion[]): string {
-  const blocks: string[] = [];
-  for (const step of STEPS) {
-    const mine = questions.filter((q) => q.stepId === step.id);
-    if (!mine.length) continue;
-    blocks.push(
-      `── Section: ${step.title} ──`,
-      ...mine.map((q) =>
-        describeField(
-          q.field,
-          q.id,
-          SPECIAL_SHAPES[q.id] ?? (q.field.type === "textarea" ? PARAGRAPH_SHAPE : TEXT_SHAPE),
-        ),
-      ),
+/**
+ * The plan with its long answers shortened, to show the AI what has been
+ * answered so far without resending a pasted paper.
+ */
+export function contextPlan(plan: PlanData, limit = 1200): PlanData {
+  const answers: PlanData["answers"] = {};
+  for (const [stepId, byKey] of Object.entries(plan.answers)) {
+    answers[stepId] = Object.fromEntries(
+      Object.entries(byKey).map(([key, value]) => [
+        key,
+        typeof value === "string" ? clip(value, limit) : value,
+      ]),
     );
   }
-  return blocks.join("\n\n");
+  return { ...plan, answers };
 }
+
+// ───────────────────────── reading the answers ─────────────────────────
 
 /** Pull `<answer key="…" basis="…">…</answer>` blocks out of the AI's reply. */
 export function parseImportAnswers(text: string): Record<string, { text: string; basis: AnswerBasis }> {
   const out: Record<string, { text: string; basis: AnswerBasis }> = {};
-  const re = /<answer\s+([^>]*)>([\s\S]*?)<\/answer>/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    const key = /\bkey="([^"]+)"/.exec(m[1])?.[1];
-    if (!key) continue;
-    const basis = /\bbasis="paper"/.test(m[1]) ? "paper" : "suggested";
-    out[key] = { text: unescapeXml(m[2].trim()), basis };
+  for (const block of parseAnswerBlocks(text)) {
+    out[block.key] = { text: block.text, basis: block.attrs.basis === "paper" ? "paper" : "suggested" };
   }
   return out;
 }
@@ -137,18 +192,26 @@ export function parseTag(text: string, tag: string): string {
   return m ? unescapeXml(m[1].trim()) : "";
 }
 
-function unescapeXml(s: string): string {
-  return s
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&quot;/g, '"')
-    .replace(/&apos;/g, "'")
-    .replace(/&amp;/g, "&");
+/** "Not reported", "N/A": the absence of an answer, written out. */
+const NON_ANSWER =
+  /^(?:not (?:specified|reported|stated|mentioned|described|given|available|provided|applicable|known|clear)|n\/?a|unknown|unclear|[-–—?]+)[.!]?$/i;
+
+/** The addresses in an answer, one per line, with a bare DOI made into a link. */
+function linksOnly(text: string): string | null {
+  const found: string[] = [];
+  for (const line of text.split(/\r?\n/)) {
+    const url = line.match(/https?:\/\/[^\s<>"'`]+/i)?.[0];
+    const doi = line.match(/\b10\.\d{4,9}\/[^\s"<>]+/)?.[0];
+    const link = url ?? (doi ? `https://doi.org/${doi}` : null);
+    if (link) found.push(link.replace(/[.,;:)\]]+$/, ""));
+  }
+  return found.length ? [...new Set(found)].join("\n") : null;
 }
 
 /**
  * Put the AI's answers into the plan. An answer that does not fit its question
- * (an option the wizard does not offer, an empty string) is dropped.
+ * (an option the wizard does not offer, an empty string, "not reported") is
+ * dropped.
  */
 export function applyImportAnswers(
   plan: PlanData,
@@ -162,12 +225,44 @@ export function applyImportAnswers(
   for (const q of questions) {
     const draft = parsed[q.id];
     if (!draft) continue;
-    const value = coerce(q.field, draft.text);
+    const free = q.field.type === "text" || q.field.type === "textarea";
+    if (free && NON_ANSWER.test(draft.text.trim())) continue;
+    if (PAPER_ONLY.has(q.id) && draft.basis !== "paper") continue;
+
+    const limit = LIMITS[q.id] ?? (q.field.type === "textarea" ? PARAGRAPH_LIMIT : TEXT_LIMIT);
+    let value = coerce(q.field, draft.text, limit);
+    if (value !== null && q.id === "literature.links") value = linksOnly(String(value));
     if (value === null) continue;
+
+    const basis: AnswerBasis = ALWAYS_SUGGESTED.has(q.id) ? "suggested" : draft.basis;
     answers[q.stepId] = { ...answers[q.stepId], [q.field.key]: value };
-    next[q.stepId] = { ...next[q.stepId], [q.field.key]: { value, basis: draft.basis } };
+    next[q.stepId] = { ...next[q.stepId], [q.field.key]: { value, basis } };
   }
   return { plan: { ...plan, answers }, imported: next };
+}
+
+/**
+ * Give the questions about the student's own study their starting answers:
+ * approval not yet applied for and, for a trial or a review, registration not
+ * yet done. This is done when a reading is put into the plan, so that it goes
+ * by the study as the plan has it then.
+ */
+export function applyOwnStudyDefaults(
+  plan: PlanData,
+  imported: ImportedAnswers,
+): { plan: PlanData; imported: ImportedAnswers } {
+  const open = new Map(openQuestions(plan).map((q) => [q.id, q]));
+  const answers = { ...plan.answers };
+  const next: ImportedAnswers = { ...imported };
+  let changed = false;
+  for (const [id, value] of Object.entries(ownStudyDefaults(plan))) {
+    const q = open.get(id);
+    if (!q || !(q.field.options ?? []).includes(value)) continue;
+    answers[q.stepId] = { ...answers[q.stepId], [q.field.key]: value };
+    next[q.stepId] = { ...next[q.stepId], [q.field.key]: { value, basis: "suggested" } };
+    changed = true;
+  }
+  return changed ? { plan: { ...plan, answers }, imported: next } : { plan, imported };
 }
 
 /**
@@ -228,6 +323,216 @@ export function countImported(imported: ImportedAnswers): { paper: number; sugge
     }
   }
   return { paper, suggested };
+}
+
+// ───────────────────────── into the plan, and back out ─────────────────────────
+
+export interface AppliedImport {
+  /** The plan with the paper's answers in it. */
+  plan: PlanData;
+  /** "<stepId>:<fieldKey>" of every answer put in, with where it came from. */
+  marks: Record<string, AnswerBasis>;
+  paper: number;
+  suggested: number;
+  /** How many of the paper's numbers went into the sample-size calculator. */
+  calcItems: number;
+  /** Which of the questions about the student's own study were set to "not yet": "ethics", "registration". */
+  ownStudy: string[];
+}
+
+const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+/** The list of a paper's numbers as it is safe to store: plain strings, bounded. */
+function calcItems(items: unknown): PaperCalcItem[] {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((i) => i && typeof i === "object" && typeof i.key === "string" && typeof i.value === "string")
+    .slice(0, 40)
+    .map((i) => ({
+      key: str(i.key, 40),
+      scope: i.scope === "setting" ? "setting" : "input",
+      label: str(i.label, 160),
+      value: str(i.value, 80),
+      shown: str(i.shown, 160),
+      from: str(i.from, 240),
+    }));
+}
+
+/**
+ * Put what was read from a paper into the plan as it is now. The plan may
+ * have moved on while the paper was being read, so the answers are fitted to
+ * it again: what the student has answered in the meantime stays theirs, and an
+ * answer to a question the plan no longer asks is left out.
+ */
+export function applyPaperImport(
+  now: PlanData,
+  result: PaperImportResult,
+  mode: ImportMode,
+  fileName: string,
+): AppliedImport {
+  const base = importBase(now, mode);
+  const answers: PlanData["answers"] = { ...base.answers };
+  let imported: ImportedAnswers = {};
+  for (const [stepId, byKey] of Object.entries(result.answers ?? {})) {
+    for (const [key, answer] of Object.entries(byKey ?? {})) {
+      if (!answer || !hasValue(answer.value) || hasValue(base.answers[stepId]?.[key])) continue;
+      if (OWN_STUDY.includes(questionId(stepId, key))) continue;
+      answers[stepId] = { ...answers[stepId], [key]: answer.value };
+      imported[stepId] = {
+        ...imported[stepId],
+        [key]: { value: answer.value, basis: answer.basis === "paper" ? "paper" : "suggested" },
+      };
+    }
+  }
+  let plan: PlanData = { ...base, answers };
+  ({ plan, imported } = pruneImported(plan, imported));
+  // What no document can answer starts at "not yet": approval and registration.
+  if (Object.keys(imported).length) ({ plan, imported } = applyOwnStudyDefaults(plan, imported));
+
+  const marks: Record<string, AnswerBasis> = {};
+  for (const [stepId, byKey] of Object.entries(imported)) {
+    for (const [key, answer] of Object.entries(byKey)) marks[`${stepId}:${key}`] = answer.basis;
+  }
+  const untitled = !now.title.trim() || now.title === emptyPlan().title;
+  plan = {
+    ...plan,
+    title: result.title && (untitled || mode === "replace") ? result.title : now.title,
+    // Marks on answers that were there before stay; replacing leaves none.
+    paperMarks: { ...(mode === "replace" ? {} : now.paperMarks), ...marks },
+    paperSource: result.source || fileName,
+  };
+
+  // The calculator is set up only if it is not in use and the plan still calls
+  // for the calculation the numbers were read for.
+  let inCalculator = 0;
+  const state = asCalcState(result.calc?.state);
+  if (state && !asCalcState(plan.calc) && calcFitsPlan(plan, state)) {
+    const paperCalc = { method: state.method, items: calcItems(result.calc?.items) };
+    inCalculator = stillFromPaper(state, paperCalc).length;
+    if (inCalculator) plan = { ...plan, calc: state, paperCalc };
+  }
+
+  return {
+    plan,
+    marks,
+    ...countImported(imported),
+    calcItems: inCalculator,
+    ownStudy: OWN_STUDY.filter((id) => id.replace(".", ":") in marks).map((id) => id.split(".")[1]),
+  };
+}
+
+const sameValue = (a: FieldValue | undefined, b: FieldValue | undefined) =>
+  (hasValue(a) ? JSON.stringify(a) : "") === (hasValue(b) ? JSON.stringify(b) : "");
+
+/** Set a key of the plan, or take it out when there is nothing to set. */
+function put<K extends keyof PlanData>(plan: PlanData, key: K, value: PlanData[K] | undefined): void {
+  if (value === undefined) delete plan[key];
+  else plan[key] = value;
+}
+
+/**
+ * Take an import back out. `before` and `after` are the plan on either side
+ * of the import; `now` is the plan as it stands, which the student may have
+ * worked on since. Only what is still as the import left it goes back to how
+ * it was: an answer changed since is the student's, and stays.
+ */
+export function revertPaperImport(
+  now: PlanData,
+  before: PlanData,
+  after: PlanData,
+): { plan: PlanData; reverted: string[] } {
+  const answers: PlanData["answers"] = { ...now.answers };
+  const paperMarks = { ...now.paperMarks };
+  const reverted = new Set<string>();
+  const markAsBefore = (token: string) => {
+    if (before.paperMarks?.[token]) paperMarks[token] = before.paperMarks[token];
+    else delete paperMarks[token];
+    reverted.add(token);
+  };
+  for (const stepId of new Set([...Object.keys(before.answers), ...Object.keys(after.answers)])) {
+    const was = before.answers[stepId] ?? {};
+    const set = after.answers[stepId] ?? {};
+    for (const key of new Set([...Object.keys(was), ...Object.keys(set)])) {
+      if (sameValue(was[key], set[key])) continue; // The import did not touch it.
+      if (!sameValue(now.answers[stepId]?.[key], set[key])) continue; // Changed since.
+      const step = { ...answers[stepId] };
+      if (hasValue(was[key])) step[key] = was[key];
+      else delete step[key];
+      answers[stepId] = step;
+      markAsBefore(`${stepId}:${key}`);
+    }
+  }
+  // Where the paper gave the answer the plan already had, the import changed
+  // only its mark. That goes back too, unless the answer has been checked since.
+  for (const token of new Set([...Object.keys(before.paperMarks ?? {}), ...Object.keys(after.paperMarks ?? {})])) {
+    if (reverted.has(token)) continue;
+    const set = after.paperMarks?.[token];
+    if (before.paperMarks?.[token] === set || now.paperMarks?.[token] !== set) continue;
+    markAsBefore(token);
+  }
+
+  const plan: PlanData = { ...now, answers, paperMarks };
+  if (now.title === after.title) plan.title = before.title;
+  put(plan, "paperSource", before.paperSource);
+  // The calculator goes back only if it has not been worked on since.
+  if (JSON.stringify(now.calc ?? null) === JSON.stringify(after.calc ?? null)) {
+    put(plan, "calc", before.calc);
+    put(plan, "paperCalc", before.paperCalc);
+  }
+  return { plan, reverted: [...reverted] };
+}
+
+// ───────────────────────── what is still to check ─────────────────────────
+
+export interface Unchecked {
+  /** Everything still to check: the answers, plus one for the calculator's numbers. */
+  total: number;
+  /** The answers alone. */
+  answers: number;
+  /** The sample-size calculator still holds numbers from the paper. */
+  calc: boolean;
+  /** The same count for each section that has something to check. */
+  byStep: Record<string, number>;
+  /** The first section that still has something to check. */
+  firstStep: string | null;
+}
+
+/**
+ * What came from a paper and has not been checked yet, counting only what is
+ * part of the plan as it stands now.
+ */
+export function uncheckedFromPaper(plan: PlanData): Unchecked {
+  const marks = plan.paperMarks && typeof plan.paperMarks === "object" ? plan.paperMarks : {};
+  const byStep: Record<string, number> = {};
+  let answers = 0;
+  let calc = false;
+  let firstStep: string | null = null;
+  for (const step of activeSteps(plan)) {
+    const given = plan.answers[step.id] ?? {};
+    let n = visibleFields(plan, step).filter(
+      (f) => `${step.id}:${f.key}` in marks && hasValue(given[f.key]),
+    ).length;
+    answers += n;
+    // The calculator's numbers count once, for as long as any is still the paper's.
+    if (step.id === "sampleSize" && stillFromPaper(asCalcState(plan.calc), plan.paperCalc).length) {
+      calc = true;
+      n++;
+    }
+    if (!n) continue;
+    byStep[step.id] = n;
+    firstStep ??= step.id;
+  }
+  return { total: answers + (calc ? 1 : 0), answers, calc, byStep, firstStep };
+}
+
+/** What is still to check, as the subject of a sentence: "12 answers and the sample-size numbers". */
+export function describeUnchecked(unchecked: Unchecked): { what: string; plural: boolean } {
+  const answers = unchecked.answers ? `${unchecked.answers} answer${unchecked.answers === 1 ? "" : "s"}` : "";
+  const numbers = unchecked.calc ? "the sample-size numbers" : "";
+  return {
+    what: [answers, numbers].filter(Boolean).join(" and "),
+    plural: unchecked.calc || unchecked.answers !== 1,
+  };
 }
 
 /** Is this the start of a PDF file? */

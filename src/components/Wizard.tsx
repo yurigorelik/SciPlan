@@ -21,12 +21,23 @@ import {
   type FieldValue,
   type FinalizeStatus,
 } from "@/lib/steps";
-import type { CalcState, FeasibilityState } from "@/lib/stats";
+import { asCalcState, type CalcState, type FeasibilityState } from "@/lib/stats";
 import { withArticle } from "@/lib/designs";
 import { protocolSectionTitles } from "@/lib/designPrompts";
 import { planFingerprint, protocolFingerprint } from "@/lib/planText";
-import type { AnswerBasis, ImportMode } from "@/lib/paperImport";
-import PaperImport, { type PaperImportNote, type PaperImportResult } from "./PaperImport";
+import {
+  type AnswerBasis,
+  type ImportMode,
+  type PaperImportResult,
+  type Unchecked,
+  applyPaperImport,
+  describeUnchecked,
+  revertPaperImport,
+  uncheckedFromPaper,
+} from "@/lib/paperImport";
+import { stillFromPaper } from "@/lib/paperCalc";
+import PaperCalcNote from "./PaperCalcNote";
+import PaperImport, { type PaperImportNote } from "./PaperImport";
 import SampleSizePlanner from "./SampleSizePlanner";
 import Markdown from "./Markdown";
 import { readPlan } from "@/lib/journey";
@@ -72,10 +83,25 @@ type DraftMark = {
   basis?: AnswerBasis;
 };
 
-/** The plan as it was before a paper was read into it, so the import can be undone. */
-type ImportSnapshot = Pick<PlanData, "answers" | "title" | "paperSource" | "paperMarks"> & {
+/** The plan on either side of reading a paper into it, so the import can be undone. */
+type ImportSnapshot = {
+  before: PlanData;
+  after: PlanData;
   drafted: Record<string, DraftMark>;
 };
+
+/** The parts of a plan that reading a paper sets. */
+const IMPORT_KEYS = ["answers", "title", "paperMarks", "paperSource", "calc", "paperCalc"] as const;
+
+/** A plan with those parts taken from another. */
+function withImportFields(plan: PlanData, from: PlanData): PlanData {
+  const out: Record<string, unknown> = { ...plan };
+  for (const key of IMPORT_KEYS) {
+    if (from[key] === undefined) delete out[key];
+    else out[key] = from[key];
+  }
+  return out as PlanData;
+}
 
 export default function Wizard({
   initialData,
@@ -143,6 +169,13 @@ export default function Wizard({
   const stage = stageOf(isReview ? REVIEW_STEP.id : step!.id);
   // The plan as the sketches read it: only answers that are part of it now.
   const plan = useMemo(() => readPlan(data), [data]);
+  // What came from a paper and has not been checked yet.
+  const unchecked = useMemo(() => uncheckedFromPaper(data), [data]);
+  // The paper's numbers that are still in the sample-size calculator.
+  const calcFromPaper = useMemo(
+    () => stillFromPaper(asCalcState(data.calc), data.paperCalc),
+    [data.calc, data.paperCalc],
+  );
   // The stops on the route: every section with its progress, then the review.
   const stops = useMemo(
     () =>
@@ -155,9 +188,10 @@ export default function Wizard({
           filled: p.filled,
           total: p.total,
           skipped: !!section && isStepSkipped(data, s.id),
+          toCheck: section ? (unchecked.byStep[s.id] ?? 0) : 0,
         };
       }),
-    [data],
+    [data, unchecked],
   );
 
   // ── Plan edits ───────────────────────────────────────────────────────────
@@ -366,62 +400,88 @@ export default function Wizard({
   // ── Starting from a paper ────────────────────────────────────────────────
 
   function applyImport(result: PaperImportResult, mode: ImportMode, fileName: string) {
+    // The plan as it is now, which may have moved on while the paper was read.
     const before = latest.current;
-    importSnapshot.current = {
-      answers: before.answers,
-      title: before.title,
-      paperSource: before.paperSource,
-      paperMarks: before.paperMarks,
-      drafted,
-    };
+    const applied = applyPaperImport(before, result, mode, fileName);
+    importSnapshot.current = { before, after: applied.plan, drafted };
 
-    const answers: PlanData["answers"] = mode === "replace" ? {} : { ...before.answers };
     const marks: Record<string, DraftMark> = mode === "replace" ? {} : { ...drafted };
-    const paperMarks = mode === "replace" ? {} : { ...before.paperMarks };
-    const counts = { applied: 0, paper: 0, suggested: 0 };
-    for (const [stepId, byKey] of Object.entries(result.answers)) {
-      for (const [key, answer] of Object.entries(byKey)) {
-        // Anything answered while the paper was being read is the student's: keep it.
-        if (mode === "blank" && hasValue(before.answers[stepId]?.[key])) continue;
-        answers[stepId] = { ...answers[stepId], [key]: answer.value };
-        marks[`${stepId}:${key}`] = {
-          previous: before.answers[stepId]?.[key] ?? null,
-          basis: answer.basis,
-        };
-        paperMarks[`${stepId}:${key}`] = answer.basis;
-        counts.applied++;
-        counts[answer.basis]++;
-      }
+    for (const [token, basis] of Object.entries(applied.marks)) {
+      const at = token.indexOf(":");
+      const previous = before.answers[token.slice(0, at)]?.[token.slice(at + 1)] ?? null;
+      marks[token] = { previous, basis };
     }
-
-    const untitled = !before.title.trim() || before.title === emptyPlan().title;
-    setData((prev) => ({
-      ...prev,
-      answers,
-      paperMarks,
-      paperSource: result.source || fileName,
-      title: result.title && (untitled || mode === "replace") ? result.title : prev.title,
-    }));
+    setData((prev) => withImportFields(prev, applied.plan));
     setDrafted(marks);
     setDirty(true);
-    setImportNote({ source: result.source, fileName, ...counts });
+    setImportNote({
+      source: result.source,
+      fileName,
+      paper: applied.paper,
+      suggested: applied.suggested,
+      calcItems: applied.calcItems,
+      ownStudy: applied.ownStudy,
+      incomplete: !!result.incomplete,
+    });
     setCurrent(0);
   }
 
   function undoImport() {
     const snapshot = importSnapshot.current;
     if (!snapshot) return;
-    setData((prev) => ({
-      ...prev,
-      answers: snapshot.answers,
-      title: snapshot.title,
-      paperSource: snapshot.paperSource,
-      paperMarks: snapshot.paperMarks,
-    }));
-    setDrafted(snapshot.drafted);
+    // Only what is still as the import left it goes back; later work stays.
+    const { plan, reverted } = revertPaperImport(latest.current, snapshot.before, snapshot.after);
+    setData((prev) => withImportFields(prev, plan));
+    setDrafted((prev) => {
+      const next = { ...prev };
+      for (const token of reverted) {
+        if (snapshot.drafted[token]) next[token] = snapshot.drafted[token];
+        else delete next[token];
+      }
+      return next;
+    });
     setDirty(true);
     importSnapshot.current = null;
     setImportNote(null);
+  }
+
+  /** Accept everything that came from a paper, the calculator's numbers included. */
+  function checkAllFromPaper() {
+    setDrafted((prev) => Object.fromEntries(Object.entries(prev).filter(([, mark]) => !mark.basis)));
+    setData((prev) => {
+      const next: PlanData = { ...prev, paperMarks: {} };
+      delete next.paperCalc;
+      return next;
+    });
+    setDirty(true);
+  }
+
+  /** Accept every drafted answer in one section. */
+  function checkSection(stepId: string) {
+    const here = (token: string) => token.startsWith(`${stepId}:`);
+    setDrafted((prev) => Object.fromEntries(Object.entries(prev).filter(([token]) => !here(token))));
+    if (Object.keys(latest.current.paperMarks ?? {}).some(here)) {
+      setData((prev) => ({
+        ...prev,
+        paperMarks: Object.fromEntries(Object.entries(prev.paperMarks ?? {}).filter(([token]) => !here(token))),
+      }));
+      setDirty(true);
+    }
+  }
+
+  /** The calculator's numbers are the student's own from here on. */
+  function dismissCalcNote() {
+    setData((prev) => {
+      const next: PlanData = { ...prev };
+      delete next.paperCalc;
+      return next;
+    });
+    setDirty(true);
+  }
+
+  function goToUnchecked() {
+    const index = STEPS.findIndex((s) => s.id === unchecked.firstStep);
+    if (index >= 0) setCurrent(index);
   }
 
   // ── Persistence ──────────────────────────────────────────────────────────
@@ -624,6 +684,10 @@ export default function Wizard({
         (f) => !hasValue(data.answers[step.id]?.[f.key]),
       ).length
     : 0;
+  // Drafted answers in this section that have not been accepted yet.
+  const draftedCount = step
+    ? visibleFields(data, step).filter((f) => `${step.id}:${f.key}` in drafted).length
+    : 0;
 
   // Each section draws its own picture of the answers given so far. The
   // sample-size section has its summary across the top instead.
@@ -709,13 +773,18 @@ export default function Wizard({
         <PaperImport
           plan={withoutServerFields(data)}
           answered={progress.filled}
+          saved={!!planId}
           note={importNote}
+          source={data.paperSource}
+          unchecked={unchecked}
           onImported={applyImport}
           onUndo={undoImport}
           onDismiss={() => {
             importSnapshot.current = null;
             setImportNote(null);
           }}
+          onCheckAll={checkAllFromPaper}
+          onGoToUnchecked={goToUnchecked}
         />
       )}
 
@@ -746,6 +815,8 @@ export default function Wizard({
           protocolStatus={protocolStatus}
           protocolError={protocolError}
           readOnly={readOnly}
+          unchecked={unchecked}
+          onGoToUnchecked={goToUnchecked}
           onFinalize={finalize}
           onProtocol={generateProtocol}
           onJump={setCurrent}
@@ -815,6 +886,12 @@ export default function Wizard({
               <>
                 {step!.id === "sampleSize" && (
                   <>
+                    <PaperCalcNote
+                      items={calcFromPaper}
+                      source={data.paperSource}
+                      readOnly={readOnly}
+                      onDismiss={dismissCalcNote}
+                    />
                     <SampleSizePlanner
                       data={data}
                       readOnly={readOnly}
@@ -848,25 +925,38 @@ export default function Wizard({
                       Every question is optional. Draft one with AI, remove it, or
                       add your own.
                     </p>
-                    <button
-                      onClick={() => draftSection(step!.id)}
-                      disabled={
-                        drafting.has(`${step!.id}:*`) || pendingCount === 0
-                      }
-                      className="btn btn-secondary btn-xs shrink-0"
-                    >
-                      {drafting.has(`${step!.id}:*`) ? (
-                        <>
-                          <Spinner className="border-slate-300 border-t-slate-700" />
-                          Drafting…
-                        </>
-                      ) : (
-                        <>
-                          <DraftIcon />
-                          Draft the {pendingCount} unanswered
-                        </>
+                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                      {draftedCount > 0 && (
+                        <button
+                          onClick={() => checkSection(step!.id)}
+                          className="btn btn-quiet btn-xs"
+                        >
+                          <CheckIcon className="h-3 w-3" />
+                          {draftedCount === 1
+                            ? "Mark the draft as checked"
+                            : `Mark all ${draftedCount} drafts as checked`}
+                        </button>
                       )}
-                    </button>
+                      <button
+                        onClick={() => draftSection(step!.id)}
+                        disabled={
+                          drafting.has(`${step!.id}:*`) || pendingCount === 0
+                        }
+                        className="btn btn-secondary btn-xs shrink-0"
+                      >
+                        {drafting.has(`${step!.id}:*`) ? (
+                          <>
+                            <Spinner className="border-slate-300 border-t-slate-700" />
+                            Drafting…
+                          </>
+                        ) : (
+                          <>
+                            <DraftIcon />
+                            Draft the {pendingCount} unanswered
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </div>
                 )}
 
@@ -1291,6 +1381,8 @@ function ReviewPanel({
   protocolStatus,
   protocolError,
   readOnly,
+  unchecked,
+  onGoToUnchecked,
   onFinalize,
   onProtocol,
   onJump,
@@ -1303,12 +1395,16 @@ function ReviewPanel({
   protocolStatus: FinalizeStatus;
   protocolError: string;
   readOnly: boolean;
+  /** What came from a paper and has not been checked yet. */
+  unchecked: Unchecked;
+  onGoToUnchecked: () => void;
   onFinalize: () => void;
   onProtocol: () => void;
   onJump: (index: number) => void;
 }) {
   const processing = status === "processing";
   const writing = protocolStatus === "processing";
+  const toCheck = describeUnchecked(unchecked);
 
   const plan = useMemo(() => readPlan(data), [data]);
   const progress = useMemo(() => planProgress(data), [data]);
@@ -1360,6 +1456,24 @@ function ReviewPanel({
       </aside>
 
       <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+      {!readOnly && unchecked.total > 0 && (
+        <div
+          role="status"
+          className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border border-citron-400 bg-citron-50 px-4 py-3"
+        >
+          <p className="min-w-0 max-w-2xl text-sm leading-relaxed text-slate-700">
+            <span className="font-medium text-slate-900">
+              {toCheck.what.charAt(0).toUpperCase() + toCheck.what.slice(1)} from the paper{" "}
+              {toCheck.plural ? "have" : "has"} not been checked.
+            </span>{" "}
+            The review and the protocol take every answer as your decision, so make sure each
+            one describes your study and not the paper&rsquo;s.
+          </p>
+          <button onClick={onGoToUnchecked} className="btn btn-secondary btn-xs shrink-0">
+            Go to the first
+          </button>
+        </div>
+      )}
       {!readOnly && (
         <button
           onClick={onFinalize}

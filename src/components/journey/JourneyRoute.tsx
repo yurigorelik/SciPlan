@@ -17,6 +17,8 @@ export interface RouteStop {
   filled: number;
   total: number;
   skipped: boolean;
+  /** Answers taken from a paper that the student has not checked yet. */
+  toCheck?: number;
 }
 
 /** Where each stop sits on a phone; the second row is laid right to left. */
@@ -115,7 +117,9 @@ export default function JourneyRoute({
                 type="button"
                 onClick={() => onGo(i)}
                 aria-current={isCurrent ? "step" : undefined}
-                aria-label={`${s.short}: stop ${i + 1} of ${stops.length}, ${state}`}
+                aria-label={`${s.short}: stop ${i + 1} of ${stops.length}, ${state}${
+                  s.toCheck ? `, ${s.toCheck} from the paper to check` : ""
+                }`}
                 className={`${stage.theme} group relative z-10 flex w-full flex-col items-center px-0.5 pb-1 pt-1 text-center focus:outline-none`}
               >
                 <span
@@ -173,6 +177,10 @@ export default function JourneyRoute({
                           }
                         />
                       </>
+                    )}
+                    {/* Something here came from a paper and is still to check. */}
+                    {!!s.toCheck && !s.skipped && (
+                      <circle cx="40" cy="8" r="5.5" className="fill-citron-400 stroke-[#f7f6f1]" strokeWidth="2" />
                     )}
                     {complete && (
                       <g>

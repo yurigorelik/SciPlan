@@ -1,26 +1,28 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { MAX_PDF_BYTES, type ImportMode, type ImportedAnswers } from "@/lib/paperImport";
+import {
+  MAX_PDF_BYTES,
+  type ImportMode,
+  type PaperImportResult,
+  type Unchecked,
+  describeUnchecked,
+} from "@/lib/paperImport";
 import type { PlanData } from "@/lib/steps";
 
-/** What the server returns once a paper has been read. */
-export interface PaperImportResult {
-  title: string;
-  source: string;
-  answers: ImportedAnswers;
-  paper: number;
-  suggested: number;
-}
-
-/** The last paper read into this plan, for the note that follows it. */
+/** The paper just read into this plan, for the note that follows it. */
 export interface PaperImportNote {
   source: string;
   fileName: string;
   /** Answers put into the plan, after leaving alone the ones the student already had. */
-  applied: number;
   paper: number;
   suggested: number;
+  /** How many of the paper's numbers went into the sample-size calculator. */
+  calcItems: number;
+  /** Which questions about the student's own study were set to "not yet": "ethics", "registration". */
+  ownStudy: string[];
+  /** The AI did not reach every question. */
+  incomplete: boolean;
 }
 
 type Stage = "uploading" | "framing" | "answering";
@@ -28,10 +30,27 @@ type Stage = "uploading" | "framing" | "answering";
 const STAGE_TEXT: Record<Stage, string> = {
   uploading: "Uploading the PDF…",
   framing: "Reading the paper and working out what kind of study it is…",
-  answering: "Answering the questions that apply to that study…",
+  answering: "Answering the questions that apply to that study, and looking for the numbers behind its sample size…",
 };
 
 const LIMIT_MB = Math.round(MAX_PDF_BYTES / 1024 / 1024);
+const LOST = "The connection was lost while the paper was being read. Try again.";
+/** The server sends something every 15 seconds; this long without a word means the connection has gone. */
+const SILENCE_MS = 60_000;
+
+const hasFiles = (types: readonly string[] | undefined) => Array.from(types ?? []).includes("Files");
+
+/** What was done about the answers that no paper can give. */
+function ownStudyText(set: string[]): string {
+  const ethics = set.includes("ethics");
+  const registration = set.includes("registration");
+  if (ethics && registration) {
+    return "Ethics approval and registration are set to “not yet”: the paper’s own do not cover a new study.";
+  }
+  return ethics
+    ? "Ethics approval is set to “not yet submitted”: the paper’s own does not cover a new study."
+    : "Registration is set to “planned — not yet registered”: the paper’s own does not cover a new study.";
+}
 
 /**
  * Start a plan from a paper: upload the PDF of an article or protocol and have
@@ -41,19 +60,33 @@ const LIMIT_MB = Math.round(MAX_PDF_BYTES / 1024 / 1024);
 export default function PaperImport({
   plan,
   answered,
+  saved,
   note,
+  source,
+  unchecked,
   onImported,
   onUndo,
   onDismiss,
+  onCheckAll,
+  onGoToUnchecked,
 }: {
   /** The plan as it stands, without the AI's output. */
   plan: PlanData;
   /** How many questions already have an answer. */
   answered: number;
+  /** The plan has been saved at least once, so it has a link of its own. */
+  saved: boolean;
+  /** The paper read during this visit, while its import can still be undone. */
   note: PaperImportNote | null;
+  /** The paper this plan was started from, on any visit. */
+  source?: string;
+  /** What came from the paper and has not been checked yet. */
+  unchecked: Unchecked;
   onImported: (result: PaperImportResult, mode: ImportMode, fileName: string) => void;
   onUndo: () => void;
   onDismiss: () => void;
+  onCheckAll: () => void;
+  onGoToUnchecked: () => void;
 }) {
   // On a plan that is already under way the panel is a single line until asked for.
   const [asked, setAsked] = useState(false);
@@ -64,14 +97,52 @@ export default function PaperImport({
   const [error, setError] = useState<string | null>(null);
   const [dragging, setDragging] = useState(false);
   const input = useRef<HTMLInputElement>(null);
+  const request = useRef<AbortController | null>(null);
+  // Dragging over a child fires leave and enter in turn; the count says when the file has really left.
+  const dragDepth = useRef(0);
   const busy = stage !== null;
+
+  // The reading takes a minute or more, and the plan changes meanwhile: the
+  // result goes to the handler of the latest render, not the one it started with.
+  const handler = useRef(onImported);
+  useEffect(() => {
+    handler.current = onImported;
+  });
 
   useEffect(() => {
     if (!busy) return;
     setSeconds(0);
     const t = setInterval(() => setSeconds((s) => s + 1), 1000);
-    return () => clearInterval(t);
+    // Leaving now would throw the reading away.
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => {
+      clearInterval(t);
+      window.removeEventListener("beforeunload", warn);
+    };
   }, [busy]);
+
+  // A PDF dropped beside the drop zone would otherwise replace the page — and
+  // an unsaved plan with it.
+  useEffect(() => {
+    const guard = (e: DragEvent) => {
+      if (e.defaultPrevented || !hasFiles(e.dataTransfer?.types)) return;
+      e.preventDefault();
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "none";
+    };
+    window.addEventListener("dragover", guard);
+    window.addEventListener("drop", guard);
+    return () => {
+      window.removeEventListener("dragover", guard);
+      window.removeEventListener("drop", guard);
+    };
+  }, []);
+
+  // Stop reading when the wizard is left.
+  useEffect(() => () => request.current?.abort(), []);
 
   async function read(file: File) {
     setError(null);
@@ -86,18 +157,35 @@ export default function PaperImport({
       return;
     }
 
-    const chosen: ImportMode = answered === 0 ? "replace" : mode;
+    const chosen = mode;
     const form = new FormData();
     form.set("file", file);
     form.set("plan", JSON.stringify(plan));
     form.set("mode", chosen);
 
+    const controller = new AbortController();
+    request.current = controller;
+    let lost = false;
+    let watchdog: ReturnType<typeof setTimeout> | undefined;
+    const heard = () => {
+      clearTimeout(watchdog);
+      watchdog = setTimeout(() => {
+        lost = true;
+        controller.abort();
+      }, SILENCE_MS);
+    };
+
     setStage("uploading");
     try {
-      const res = await fetch("/api/ai/import", { method: "POST", body: form });
+      const res = await fetch("/api/ai/import", { method: "POST", body: form, signal: controller.signal });
       if (!res.ok || !res.body) {
         const json = await res.json().catch(() => ({}));
-        throw new Error(json.error || "The paper could not be read. Try again.");
+        throw new Error(
+          json.error ||
+            (res.status === 413
+              ? "That PDF is too large to upload. Try the article without its supplements, or a compressed copy."
+              : "The paper could not be read. Try again."),
+        );
       }
 
       // The answer arrives as JSON lines: progress, then the result or an error.
@@ -105,40 +193,47 @@ export default function PaperImport({
       const decoder = new TextDecoder();
       let buffer = "";
       let result: PaperImportResult | null = null;
+      heard();
       for (;;) {
         const { done, value } = await reader.read();
+        heard();
         buffer += decoder.decode(value ?? new Uint8Array(), { stream: !done });
         const lines = buffer.split("\n");
         buffer = lines.pop() ?? "";
         for (const line of lines) {
           if (!line.trim()) continue;
           const event = JSON.parse(line);
-          if (event.type === "stage") setStage(event.stage as Stage);
-          else if (event.type === "error") throw new Error(event.error);
+          if (event.type === "stage" && event.stage in STAGE_TEXT) setStage(event.stage as Stage);
+          else if (event.type === "error") throw new Error(String(event.error || "The paper could not be read. Try again."));
           else if (event.type === "result") result = event as PaperImportResult;
         }
         if (done) break;
       }
-      if (!result) throw new Error("The connection was lost while the paper was being read. Try again.");
-      onImported(result, chosen, file.name);
+      if (!result) throw new Error(LOST);
+      handler.current(result, chosen, file.name);
       setAsked(false);
     } catch (e) {
-      setError(
-        e instanceof TypeError || e instanceof SyntaxError
-          ? "The connection was lost while the paper was being read. Try again."
-          : e instanceof Error
-            ? e.message
-            : "The paper could not be read. Try again.",
-      );
+      if (controller.signal.aborted && !lost) {
+        // Cancelled by the student: nothing to report.
+      } else if (lost || e instanceof TypeError || e instanceof SyntaxError) {
+        setError(LOST);
+      } else {
+        setError(e instanceof Error ? e.message : "The paper could not be read. Try again.");
+      }
     } finally {
+      clearTimeout(watchdog);
+      if (request.current === controller) request.current = null;
       setStage(null);
       if (input.current) input.current.value = "";
     }
   }
 
+  const drafted = note ? note.paper + note.suggested : 0;
+  const toCheck = describeUnchecked(unchecked);
+
   return (
     <section id="from-paper" aria-label="Start from a paper" className="mb-6 scroll-mt-24">
-      {note && (
+      {note ? (
         <div
           role="status"
           className="mb-3 flex flex-wrap items-start justify-between gap-x-6 gap-y-3 border border-citron-400 bg-citron-50 px-5 py-4"
@@ -147,18 +242,32 @@ export default function PaperImport({
             <p className="eyebrow mb-1 text-citron-900">Filled in from a paper</p>
             <p className="break-words text-sm font-medium text-slate-900">{note.source || note.fileName}</p>
             <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
-              {note.applied} answer{note.applied === 1 ? "" : "s"} drafted across the sections:{" "}
-              {note.paper} taken from the paper
-              {note.suggested > 0 && (
+              {drafted} answer{drafted === 1 ? "" : "s"} drafted across the sections: {note.paper} taken from
+              the paper
+              {note.suggested > 0 && <> and {note.suggested} suggested where the paper does not say</>}.{" "}
+              {note.calcItems > 0 && (
                 <>
-                  {" "}
-                  and {note.suggested} suggested where the paper does not say
+                  The sample-size calculator is set up with {note.calcItems} of the paper&rsquo;s own number
+                  {note.calcItems === 1 ? "" : "s"}.{" "}
                 </>
               )}
-              . They describe the paper&rsquo;s study, so go through the sections and change
-              whatever your own study will do differently. The sample-size calculator is left
-              for you to run with your own assumptions.
+              They describe the paper&rsquo;s study, so go through the sections and change whatever your own
+              study will do differently.
             </p>
+            {note.ownStudy.length > 0 && (
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-700">{ownStudyText(note.ownStudy)}</p>
+            )}
+            {note.incomplete && (
+              <p className="mt-1.5 text-sm leading-relaxed text-slate-700">
+                The AI did not get to every question, so some are still unanswered. Use &ldquo;Draft the
+                unanswered&rdquo; in a section to finish them.
+              </p>
+            )}
+            {!saved && (
+              <p className="mt-1.5 text-sm font-medium leading-relaxed text-slate-900">
+                This plan is not saved yet. Use &ldquo;Save &amp; get link&rdquo; above to keep it.
+              </p>
+            )}
           </div>
           <div className="flex shrink-0 items-center gap-2">
             <button onClick={onUndo} className="btn btn-secondary btn-xs">
@@ -169,6 +278,30 @@ export default function PaperImport({
             </button>
           </div>
         </div>
+      ) : (
+        source &&
+        unchecked.total > 0 && (
+          <div
+            role="status"
+            className="mb-3 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border border-citron-400 bg-citron-50 px-5 py-3"
+          >
+            <p className="min-w-0 max-w-3xl text-sm leading-relaxed text-slate-700">
+              <span className="font-medium text-slate-900">
+                {toCheck.what.charAt(0).toUpperCase() + toCheck.what.slice(1)} from a paper{" "}
+                {toCheck.plural ? "are" : "is"} still to check.
+              </span>{" "}
+              <span className="break-words">This plan was started from {source}.</span>
+            </p>
+            <div className="flex shrink-0 items-center gap-2">
+              <button onClick={onGoToUnchecked} className="btn btn-secondary btn-xs">
+                Go to the first
+              </button>
+              <button onClick={onCheckAll} className="btn btn-quiet btn-xs">
+                Mark all as checked
+              </button>
+            </div>
+          </div>
+        )
       )}
 
       {!open && !busy ? (
@@ -180,13 +313,24 @@ export default function PaperImport({
         )
       ) : (
         <div
-          onDragOver={(e) => {
+          onDragEnter={(e) => {
+            if (!hasFiles(e.dataTransfer.types)) return;
             e.preventDefault();
+            dragDepth.current++;
             if (!busy) setDragging(true);
           }}
-          onDragLeave={() => setDragging(false)}
+          onDragOver={(e) => {
+            if (!hasFiles(e.dataTransfer.types)) return;
+            e.preventDefault();
+            e.dataTransfer.dropEffect = busy ? "none" : "copy";
+          }}
+          onDragLeave={() => {
+            dragDepth.current = Math.max(0, dragDepth.current - 1);
+            if (dragDepth.current === 0) setDragging(false);
+          }}
           onDrop={(e) => {
             e.preventDefault();
+            dragDepth.current = 0;
             setDragging(false);
             const file = e.dataTransfer.files?.[0];
             if (file && !busy) read(file);
@@ -202,10 +346,13 @@ export default function PaperImport({
                 Planning a study like one you have read?
               </h2>
               <p className="mt-1.5 text-sm leading-relaxed text-slate-600">
-                Upload the PDF of an article, preprint or protocol. SciPlan reads it and answers
-                every question that applies to its study, from the research question to the
-                statistical methods. Then change what you would do differently and generate the
-                protocol for your own study.
+                Upload the PDF of an article, preprint or protocol. SciPlan reads it and answers every
+                question that applies to its study, from the research question to the statistical methods,
+                and sets up the sample-size calculation from its numbers. Then change what you would do
+                differently and generate the protocol for your own study.
+              </p>
+              <p className="mt-1.5 text-xs leading-relaxed text-slate-500">
+                The PDF is sent to the AI to be read. SciPlan does not keep the file.
               </p>
             </div>
 
@@ -214,24 +361,25 @@ export default function PaperImport({
                 ref={input}
                 type="file"
                 accept="application/pdf,.pdf"
-                className="sr-only"
+                className="hidden"
                 id="paper-file"
+                tabIndex={-1}
+                aria-hidden
                 disabled={busy}
                 onChange={(e) => {
                   const file = e.target.files?.[0];
                   if (file) read(file);
                 }}
               />
-              <label
-                htmlFor="paper-file"
-                aria-disabled={busy}
-                className={`btn btn-primary focus-within:ring-2 ${
-                  busy ? "pointer-events-none opacity-40" : "cursor-pointer"
-                }`}
+              <button
+                type="button"
+                onClick={() => input.current?.click()}
+                disabled={busy}
+                className="btn btn-primary"
               >
                 <PaperIcon />
                 Choose a PDF
-              </label>
+              </button>
               <p className="font-mono text-[10px] uppercase tracking-label text-slate-500">
                 or drop it here · up to {LIMIT_MB} MB
               </p>
@@ -268,15 +416,21 @@ export default function PaperImport({
           )}
 
           {busy && (
-            <div role="status" className="mt-4 flex items-center gap-3 border-t border-slate-200 pt-3">
-              <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-brand-700" />
-              <p className="text-sm text-slate-700">
+            <div
+              role="status"
+              className="mt-4 flex flex-wrap items-center gap-x-3 gap-y-2 border-t border-slate-200 pt-3"
+            >
+              <span className="h-4 w-4 shrink-0 animate-spin rounded-full border-2 border-slate-300 border-t-brand-700 motion-reduce:animate-none" />
+              <p className="min-w-0 flex-1 text-sm text-slate-700">
                 {STAGE_TEXT[stage!]}{" "}
                 <span className="text-slate-500">
-                  {seconds >= 5 && `${seconds} s. `}A long paper takes a minute or two. Keep this
-                  page open.
+                  {seconds >= 5 && `${seconds} s. `}A long paper takes a minute or two. Keep this page open
+                  {mode === "blank" && "; you can go on working in the sections below"}.
                 </span>
               </p>
+              <button onClick={() => request.current?.abort()} className="btn btn-secondary btn-xs shrink-0">
+                Cancel
+              </button>
             </div>
           )}
 

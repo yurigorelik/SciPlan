@@ -102,22 +102,44 @@ The seven sections are a starting point, not a fixed form:
 A student planning a study like one they have read can upload the PDF of the
 article, preprint or protocol (up to 20 MB) from the top of a plan, or with
 **Start from a paper (PDF)** on the home page. The AI reads the document and
-answers every question that applies to its study, in two passes: first the
-answers that decide what else is asked (the kind of question, the design, the
-types of the outcome and exposure), then everything else under the wording for
-that design. The student then changes what their own study will do differently
-and generates the protocol as usual.
+answers every question that applies to its study; the student then changes what
+their own study will do differently and generates the protocol as usual.
+
+A reading is three requests about the same document, which is cached after the
+first so that the later ones read it at a fraction of the cost:
+
+1. **Framing.** The answers that decide what else is asked and which
+   sample-size calculation fits (the kind of question, the design, the data
+   source, the unit of allocation, the types of the outcome and exposure),
+   with a citation, a working title, and the primary outcome and the two groups
+   compared, which the next two requests are held to.
+2. **The questions** that apply to that study, under the wording for its
+   design, and
+3. **the inputs of the sample-size calculator**, side by side with them.
+
+A request that fails is made once more. The questions are asked a second time
+if the reply was cut short or brought further questions into the plan, and the
+calculator's inputs again if the answers change which calculation fits. A
+reading normally takes a minute or two and is stopped after four and a half.
 
 - Every answer arrives as a draft, marked **From the paper** or **Not in the
   paper — suggested**, until the student edits or accepts it. The marks are
-  saved with the plan.
+  saved with the plan, which goes on saying how many are still to check.
+- The sample-size calculator is set up with the numbers the paper gives: the
+  assumptions of its own calculation or, failing those, what it observed. Each
+  is listed above the calculator with where the paper gives it. The AI is told
+  to use only numbers that are in the paper, every one is checked against what
+  the calculator accepts, and the sample size itself is always worked out by
+  the calculator, never by the AI.
+- A paper's ethics approval and registration are not copied into the plan:
+  approval starts at "not yet submitted" and, for trials and reviews,
+  registration at "planned". Where the student searched the literature is left
+  for them to say.
 - On a plan that already has answers, the student chooses between keeping them
   and filling only what is unanswered, or replacing them. The import can be
-  undone as a whole.
+  undone as a whole; answers the student has changed since are kept.
 - For dropdowns the model can only pick options the wizard offers, as with
-  *Draft with AI*. The sample-size calculator is not filled in: the paper's
-  reported numbers go into the notes of that section, and the calculation is
-  left to be run with the student's own assumptions.
+  *Draft with AI*.
 - The PDF is sent to the AI for reading and is not stored.
 
 ### Final AI review
@@ -254,11 +276,12 @@ runs three kinds of check:
   report — so name your own tenant if you can. Someone who is already an
   administrator stays one.
 - **AI requests are limited per user**, administrators included: 40 drafts in
-  10 minutes and 400 a day, 20 reviews an hour and 60 a day, and the same for
-  protocols. Over a limit the wizard says when to try again; asking again while
-  a review or protocol is already running is not counted. These cap what one
-  account can spend, not what the site spends in total: set a monthly spend
-  limit in the Anthropic Console for that.
+  10 minutes and 400 a day, 20 reviews an hour and 60 a day, the same for
+  protocols, and 6 papers read in 10 minutes and 30 a day. Over a limit the
+  wizard says when to try again; asking again while a review or protocol is
+  already running is not counted. These cap what one account can spend, not
+  what the site spends in total: set a monthly spend limit in the Anthropic
+  Console for that.
 
 The limits are counted in the server's memory, which suits the single instance
 SciPlan runs as: they start again when the server restarts, and would need a
@@ -432,6 +455,10 @@ src/lib/journey.ts        What each stop's sketch reads from the plan (no React)
 src/lib/planText.ts       The plan as text for the AI, and the fingerprints that detect edits
 src/lib/designPrompts.ts  Review checklist and protocol outline for each kind of study
 src/lib/anthropic.ts      Claude client + system prompts
+src/lib/paperImport.ts    Starting from a paper: what is asked, and how a reading goes into the plan
+src/lib/paperPrompts.ts   The requests made about a paper, word for word
+src/lib/paperReader.ts    The order of those requests, and what becomes of the replies
+src/lib/paperCalc.ts      The calculator's inputs as questions; the paper's numbers checked and applied
 src/lib/aiJobs.ts         Runs the review and the protocol; turns failures into usable messages
 src/lib/planStore.ts      Locked reads and writes of a stored plan
 src/app/signin            Sign-in page (OAuth + admin login)
@@ -440,9 +467,11 @@ src/app/api/admin/users   Admin user management API
 src/app/api/plans/[id]/finalize   Final AI review/finalization endpoint
 src/app/api/plans/[id]/protocol   Full study-protocol generation
 src/app/api/ai/fill       Draft one answer, or a whole section
+src/app/api/ai/import     Read an uploaded paper (PDF) and answer the wizard from it
 src/app/api/plans         Save / load / delete plans (per user)
 src/components/Wizard.tsx  The step wizard + final review (client)
 src/components/SampleSizePlanner.tsx  The sample-size and feasibility section (client)
+src/components/PaperImport.tsx  The upload panel, and the note that follows an import (client)
 src/components/journey/   The route map, stage banners and emblems, and one sketch per stop
 ```
 
