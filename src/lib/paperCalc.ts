@@ -296,10 +296,11 @@ function cleanValue(q: CalcQuestion, raw: string): string | null {
       options.find((o) => o.label.toLowerCase() === t) ??
       options.find((o) => t.startsWith(`${o.value.toLowerCase()} `));
     if (hit) return hit.value;
-    // "One-sided", "two-tailed": the usual words for the two ways a level is stated.
-    if (q.key === "sides") {
-      const one = /\b(?:one|1)[\s-]?(?:sided|tailed)\b/.test(t);
-      const two = /\b(?:two|2)[\s-]?(?:sided|tailed)\b/.test(t);
+    // "One-sided", "two-tailed": the usual words for the two ways a level is
+    // stated. Words for both ("one- or two-sided") are no answer.
+    if (q.key === "sides" && /sided|tailed/.test(t)) {
+      const one = /\b(?:one|1|single)\b/.test(t);
+      const two = /\b(?:two|2|both|double)\b/.test(t);
       if (one !== two) return one ? "1" : "2";
     }
     return null;

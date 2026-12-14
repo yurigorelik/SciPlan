@@ -20,7 +20,7 @@ import {
   revertPaperImport,
   uncheckedFromPaper,
 } from "./paperImport";
-import { STEPS, emptyPlan, visibleFields, type PlanData } from "./steps";
+import { STEPS, asPlanData, emptyPlan, visibleFields, type PlanData } from "./steps";
 
 const RCT = "Randomized controlled trial — parallel groups";
 const CAUSAL = "Causal / interventional (does X change Y?)";
@@ -387,12 +387,15 @@ test("an import fills an empty plan, titles it and sets the calculator up", () =
   assert.equal(applied.plan.answers.participants.ethics, "Not yet submitted");
   assert.equal(applied.plan.answers.participants.registration, "Planned — not yet registered");
   assert.equal(applied.marks["participants:ethics"], "suggested");
-  assert.deepEqual([applied.paper, applied.suggested], [6, 3]);
+  // Those two are counted apart from the answers suggested where the paper is silent.
+  assert.deepEqual([applied.paper, applied.suggested], [6, 1]);
   assert.deepEqual(applied.ownStudy, ["ethics", "registration"]);
 
   assert.equal(applied.plan.calc?.method, "twoProportions");
   assert.equal(applied.plan.calc?.common.power, "90");
   assert.equal(applied.plan.paperCalc?.items.length, 2);
+  // The numbers keep the name of the paper they were found in.
+  assert.equal(applied.plan.paperCalc?.source, "Okafor et al., 2021, BMJ");
   assert.equal(applied.calcItems, 2);
   // The plan that was passed in is not changed.
   assert.deepEqual(now, emptyPlan());
@@ -438,8 +441,9 @@ test("approval and registration are the student's own, whatever a reading says a
   assert.deepEqual(reviewed.ownStudy, ["registration"]);
 
   // A reading that leaves nothing in the plan sets nothing either.
-  const nothing = applyPaperImport(emptyPlan(), { ...trialResult(), answers: {} }, "blank", "okafor.pdf");
-  assert.deepEqual(nothing.plan.answers, {});
+  const empty = emptyPlan();
+  const nothing = applyPaperImport(empty, { ...trialResult(), answers: {} }, "blank", "okafor.pdf");
+  assert.equal(nothing.plan, empty);
   assert.deepEqual(nothing.ownStudy, []);
 });
 
@@ -468,7 +472,66 @@ test("filling the blanks keeps everything the student has, including work done w
   assert.deepEqual(applied.plan.calc, now.calc);
   assert.equal(applied.plan.paperCalc, undefined);
   assert.equal(applied.calcItems, 0);
-  assert.deepEqual([applied.paper, applied.suggested], [3, 2]);
+  assert.deepEqual([applied.paper, applied.suggested], [3, 1]);
+  assert.deepEqual(applied.ownStudy, ["ethics"]);
+});
+
+test("a reading none of which fits the plan as it is now leaves the plan exactly as it was", () => {
+  // Everything the paper answers was answered while it was read, and the calculator is in use.
+  const result = trialResult();
+  const answers: PlanData["answers"] = {};
+  for (const [stepId, byKey] of Object.entries(result.answers)) {
+    answers[stepId] = Object.fromEntries(Object.entries(byKey).map(([key, a]) => [key, `${a.value}`]));
+  }
+  answers.question.population = "My own population";
+  const now: PlanData = {
+    title: emptyPlan().title,
+    answers,
+    calc: { method: "twoMeans", hypothesis: "superiority", common: {}, inputs: { twoMeans: { sd: "4" } } },
+  };
+  const applied = applyPaperImport(now, result, "blank", "okafor.pdf");
+  assert.equal(applied.plan, now);
+  assert.deepEqual(applied.marks, {});
+  assert.deepEqual([applied.paper, applied.suggested, applied.calcItems], [0, 0, 0]);
+  // Not even retitled, or credited to the paper.
+  assert.equal(applied.plan.title, emptyPlan().title);
+  assert.equal(applied.plan.paperSource, undefined);
+
+  // The numbers alone are enough to count as something put in.
+  const calcOnly = applyPaperImport({ ...now, calc: undefined }, result, "blank", "okafor.pdf");
+  assert.notEqual(calcOnly.plan, now);
+  assert.deepEqual(calcOnly.marks, {});
+  assert.equal(calcOnly.calcItems, 2);
+});
+
+test("a second paper is named beside the first while answers from the first are still to check", () => {
+  const first = applyPaperImport(emptyPlan(), trialResult(), "blank", "okafor.pdf").plan;
+  const second = (): PaperImportResult => ({
+    ...trialResult(),
+    source: "Lindqvist et al., 2023, Trials",
+    answers: { analysis: { software: { value: "R", basis: "paper" } } },
+  });
+
+  // Okafor's answers are not yet checked: both papers are named.
+  const both = applyPaperImport(first, second(), "blank", "lindqvist.pdf");
+  assert.equal(both.plan.paperSource, "Okafor et al., 2021, BMJ; Lindqvist et al., 2023, Trials");
+  assert.equal(both.plan.answers.analysis.software, "R");
+  // The calculator, set up from the first, keeps the first one's name.
+  assert.equal(both.plan.paperCalc?.source, "Okafor et al., 2021, BMJ");
+
+  // Reading one of them again names it once.
+  const again = applyPaperImport(both.plan, { ...second(), answers: { analysis: { missing: { value: "Multiple imputation", basis: "paper" } } } }, "blank", "x.pdf");
+  assert.equal(again.plan.paperSource, "Okafor et al., 2021, BMJ; Lindqvist et al., 2023, Trials");
+
+  // Once everything from the first has been checked, only the second is named.
+  const checked: PlanData = { ...first, paperMarks: {} };
+  delete checked.paperCalc;
+  assert.equal(applyPaperImport(checked, second(), "blank", "lindqvist.pdf").plan.paperSource, "Lindqvist et al., 2023, Trials");
+  // Replacing leaves nothing of the first.
+  assert.equal(applyPaperImport(first, second(), "replace", "lindqvist.pdf").plan.paperSource, "Lindqvist et al., 2023, Trials");
+  // Two names too long to keep together: the new one is kept.
+  const long = applyPaperImport({ ...first, paperSource: "A".repeat(590) }, second(), "blank", "lindqvist.pdf");
+  assert.equal(long.plan.paperSource, "Lindqvist et al., 2023, Trials");
 });
 
 test("replacing swaps the answers and the calculation for the paper's", () => {
@@ -553,6 +616,21 @@ test("undoing an import puts back what it changed, and keeps what the student ch
   // The calculator has been worked on, so it is left as it is.
   assert.deepEqual(later.plan.calc, now.calc);
   assert.deepEqual(later.plan.paperCalc, now.paperCalc);
+
+  // A plan that has been saved comes back from the database with its keys in
+  // another order. That is not work on the calculator: it still goes back.
+  const reordered = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(reordered)
+      : value && typeof value === "object"
+        ? Object.fromEntries(Object.entries(value).reverse().map(([k, v]) => [k, reordered(v)]))
+        : value;
+  const saved = reordered(JSON.parse(JSON.stringify(after))) as PlanData;
+  assert.notEqual(JSON.stringify(saved.calc), JSON.stringify(after.calc));
+  const undoneAfterSave = revertPaperImport(saved, before, after);
+  assert.deepEqual(undoneAfterSave.plan.calc, before.calc);
+  assert.equal(undoneAfterSave.plan.paperCalc, undefined);
+  assert.deepEqual(undoneAfterSave.plan.answers.question, before.answers.question);
 });
 
 test("undoing takes the mark off an answer the paper happened to give in the same words", () => {
@@ -605,6 +683,7 @@ test("what is still to check counts only answers that are part of the plan now",
   assert.deepEqual(uncheckedFromPaper(marked), {
     total: 3,
     answers: 3,
+    tokens: ["question:questionType", "question:population", "analysis:primaryTest"],
     calc: false,
     byStep: { question: 2, analysis: 1 },
     firstStep: "question",
@@ -643,9 +722,43 @@ test("what is still to check counts only answers that are part of the plan now",
   assert.deepEqual(uncheckedFromPaper(emptyPlan()), {
     total: 0,
     answers: 0,
+    tokens: [],
     calc: false,
     byStep: {},
     firstStep: null,
+  });
+});
+
+test("what reading a paper left in a plan is checked when the plan is read back", () => {
+  // Shown as text all through the wizard: anything else stored under these names is dropped.
+  const stored = asPlanData({
+    title: "A plan",
+    answers: {},
+    paperSource: { title: "not a citation" },
+    paperMarks: { "question:population": "paper", "question:outcome": "approved", "design:design": { basis: "paper" } },
+    paperCalc: {
+      method: "twoProportions",
+      items: [{ key: "pRef", value: "30", label: 5, from: ["Methods"] }, null, "x", { key: "pIdx" }],
+      source: 12,
+    },
+  });
+  assert.equal(stored.paperSource, undefined);
+  assert.deepEqual(stored.paperMarks, { "question:population": "paper" });
+  assert.deepEqual(stored.paperCalc, {
+    method: "twoProportions",
+    items: [{ key: "pRef", scope: "input", label: "", value: "30", shown: "", from: "" }],
+  });
+  assert.doesNotThrow(() => uncheckedFromPaper(stored));
+
+  assert.equal(asPlanData({ answers: {}, paperSource: "x".repeat(5000) }).paperSource!.length, 600);
+  assert.deepEqual(asPlanData({ answers: {}, paperMarks: ["paper"] }).paperMarks, {});
+  // A note without a calculation, or without a number, is no note.
+  assert.equal(asPlanData({ answers: {}, paperCalc: { method: "twoProportions", items: [] } }).paperCalc, undefined);
+  assert.equal(asPlanData({ answers: {}, paperCalc: "twoProportions" }).paperCalc, undefined);
+  // A plan without any of them is read as it was.
+  assert.deepEqual(asPlanData({ title: "Plain", answers: { question: { population: "Adults" } } }), {
+    title: "Plain",
+    answers: { question: { population: "Adults" } },
   });
 });
 

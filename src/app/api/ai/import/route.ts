@@ -15,6 +15,8 @@ export const runtime = "nodejs";
 export const maxDuration = 300;
 
 const MAX_PLAN_CHARS = 400_000;
+/** The most an upload may hold: the largest PDF, the plan sent with it, and the form's own framing. */
+const MAX_UPLOAD_BYTES = MAX_PDF_BYTES + MAX_PLAN_CHARS * 4 + 64 * 1024;
 /**
  * The longest the whole reading may take. Hosts cut a request off after a
  * fixed time — five minutes on some — and a reading that ends with a message
@@ -66,7 +68,7 @@ export async function POST(req: NextRequest) {
   // Everything that can turn the request down without the upload is checked
   // before the upload is read: its size, where the browser gives it…
   const declared = Number(req.headers.get("content-length") ?? 0);
-  if (declared > MAX_PDF_BYTES + MAX_PLAN_CHARS * 4) return tooLarge();
+  if (declared > MAX_UPLOAD_BYTES) return tooLarge();
   // …whether this person has read their fill of papers for now…
   const limited = aiImports.check(userId);
   if (!limited.ok) return tooManyRequests("papers read", limited);
@@ -99,12 +101,48 @@ interface Prepared {
   base: PlanData;
 }
 
+/**
+ * The upload as a form, read no further than an upload can go. This route is
+ * left out of the sign-in middleware, which would hold every upload to any
+ * page in memory before knowing who sent it (see middleware.ts), so nothing
+ * else bounds what is read here; and a body sent in chunks gives no size in
+ * advance.
+ */
+async function readForm(req: NextRequest): Promise<FormData | "too large" | null> {
+  const reader = req.body?.getReader();
+  if (!reader) return null;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  try {
+    for (;;) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > MAX_UPLOAD_BYTES) {
+        reader.cancel().catch(() => {});
+        return "too large";
+      }
+      chunks.push(value);
+    }
+    const body = new Uint8Array(size);
+    let at = 0;
+    for (const chunk of chunks) {
+      body.set(chunk, at);
+      at += chunk.byteLength;
+    }
+    chunks.length = 0;
+    const type = req.headers.get("content-type") ?? "";
+    return await new Response(body, { headers: { "content-type": type } }).formData();
+  } catch {
+    return null;
+  }
+}
+
 /** Read and check the upload: what the reading needs, or the response that turns the request down. */
 async function prepare(req: NextRequest, userId: string): Promise<Prepared | Response> {
-  let form: FormData;
-  try {
-    form = await req.formData();
-  } catch {
+  const form = await readForm(req);
+  if (form === "too large") return tooLarge();
+  if (!form) {
     return NextResponse.json({ error: "The upload could not be read. Try again." }, { status: 400 });
   }
 

@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { clip, coerce, describeField, parseAnswerBlocks, parseAnswers, textOf } from "./aiAnswers";
+import { clip, coerce, describeField, parseAnswerBlocks, parseAnswers, textOf, unwrap } from "./aiAnswers";
 import type { FieldDef } from "./steps";
 
 const select: FieldDef = {
@@ -98,6 +98,32 @@ test("a reply of nothing but opening tags is read in good time", () => {
   const blocks = parseAnswerBlocks('<answer key="x" basis="paper">\n'.repeat(20_000));
   assert.equal(blocks.length, 19_999);
   assert.ok(Date.now() - started < 2000, "took too long");
+});
+
+test("long runs of space, quotation marks or stray tags in a reply are read in good time", () => {
+  // Each of these took time that grows with the square of the run to a pattern that backtracks.
+  const runs = [" ", '"', "'", "`", "\n", "."];
+  const started = Date.now();
+  for (const c of runs) {
+    const run = c.repeat(200_000);
+    assert.equal(unwrap(`${run}Double-blind${run}`), c === "." ? `${run}Double-blind${run}` : "Double-blind");
+    // Wrapping is taken off; anything else that long before the option is more than an answer can hold.
+    assert.equal(coerce(select, `${run}Double-blind${run}`), c === "." ? null : "Double-blind", JSON.stringify(c));
+    assert.equal(coerce(multi, `Age${run}Sex / gender${run}`) !== undefined, true);
+    const blocks = parseAnswerBlocks(`<answer key="a" basis="paper">${run}x${run}</answer><answer key="b">${run}`);
+    assert.deepEqual(blocks.map((b) => b.key), ["a"]);
+  }
+  // Tags that never end, and quotation marks that never close.
+  parseAnswerBlocks('<answer key="'.repeat(30_000));
+  parseAnswerBlocks("<answer ".repeat(30_000) + "</answer>".repeat(30_000));
+  assert.ok(Date.now() - started < 3000, `took ${Date.now() - started} ms`);
+});
+
+test("a block's text is kept to a sensible length, however long the reply makes it", () => {
+  const [block] = parseAnswerBlocks(`<answer key="a">${"word ".repeat(10_000)}</answer>`);
+  assert.ok(block.text.length <= 20_000);
+  // An answer naming options is matched however much else it says.
+  assert.equal(coerce(select, `Double-blind ${"and more ".repeat(5_000)}`), "Double-blind");
 });
 
 test("the older reader still takes answers that carry extra attributes", () => {

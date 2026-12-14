@@ -81,6 +81,8 @@ type DraftMark = {
   previous: FieldValue | null;
   /** For an answer read from an uploaded paper: stated there, or proposed because it was silent. */
   basis?: AnswerBasis;
+  /** The mark on the answer this draft replaced, which undoing the draft puts back. */
+  replaced?: DraftMark;
 };
 
 /** The plan on either side of reading a paper into it, so the import can be undone. */
@@ -103,6 +105,28 @@ function withImportFields(plan: PlanData, from: PlanData): PlanData {
   return out as PlanData;
 }
 
+/**
+ * What the wizard passes on to itself across a plan's first save. Saving gives
+ * the plan an address of its own, and the page there starts afresh: without
+ * this, the section the student was in, the marks on drafted answers and the
+ * means to undo a paper's import would be lost on the way.
+ */
+type Handover = {
+  id: string;
+  current: number;
+  drafted: Record<string, DraftMark>;
+  importNote: PaperImportNote | null;
+  importSnapshot: ImportSnapshot | null;
+};
+let handover: Handover | null = null;
+
+/** Why a plan that is not saved yet cannot be saved while a paper is read into it. */
+const READING_UNSAVED =
+  "A paper is still being read into this plan. Wait until it is done: saving the plan for the first time now would stop the reading.";
+
+/** A draft that arrives after a paper's answers went into the plan, or came out of it, is not used. */
+const STALE_DRAFT = "The plan changed while this was being drafted, so the draft was not used. Draft it again.";
+
 export default function Wizard({
   initialData,
   initialId,
@@ -115,9 +139,14 @@ export default function Wizard({
   readOnlyReason?: string;
 }) {
   const router = useRouter();
+  // What the page before passed on, if this plan has just been saved for the first time.
+  const [taken] = useState(() => (handover && handover.id === initialId ? handover : null));
+  useEffect(() => {
+    if (handover && handover.id === initialId) handover = null;
+  }, [initialId]);
   const [data, setData] = useState<PlanData>(initialData ?? emptyPlan());
   const [planId, setPlanId] = useState<string | undefined>(initialId);
-  const [current, setCurrent] = useState(0);
+  const [current, setCurrent] = useState(taken?.current ?? 0);
   const [saving, setSaving] = useState(false);
   const [saveMsg, setSaveMsg] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -140,18 +169,29 @@ export default function Wizard({
   // whole section).
   const [drafting, setDrafting] = useState<Set<string>>(new Set());
   // Answers taken from a paper stay marked, from one visit to the next, until checked.
-  const [drafted, setDrafted] = useState<Record<string, DraftMark>>(() =>
-    Object.fromEntries(
-      Object.entries(initialData?.paperMarks ?? {}).map(([token, basis]) => [
-        token,
-        { previous: null, basis },
-      ]),
-    ),
+  const [drafted, setDrafted] = useState<Record<string, DraftMark>>(
+    () =>
+      taken?.drafted ??
+      Object.fromEntries(
+        Object.entries(initialData?.paperMarks ?? {}).map(([token, basis]) => [
+          token,
+          { previous: null, basis },
+        ]),
+      ),
   );
   const [draftError, setDraftError] = useState<string | null>(null);
   // The last paper read into the plan, and the plan as it was before it.
-  const [importNote, setImportNote] = useState<PaperImportNote | null>(null);
-  const importSnapshot = useRef<ImportSnapshot | null>(null);
+  const [importNote, setImportNote] = useState<PaperImportNote | null>(taken?.importNote ?? null);
+  const importSnapshot = useRef<ImportSnapshot | null>(taken?.importSnapshot ?? null);
+  // Moves on whenever a paper's answers go into the plan or come out of it.
+  const importEpoch = useRef(0);
+  // A paper is being read into the plan.
+  const [reading, setReading] = useState(false);
+  const readingNow = useRef(false);
+  const onReadingChange = useCallback((busy: boolean) => {
+    readingNow.current = busy;
+    setReading(busy);
+  }, []);
   // The stage's sketch can be folded away on a narrow screen; it stays that way from stage to stage.
   const [sketchOpen, setSketchOpen] = useState(true);
 
@@ -161,6 +201,11 @@ export default function Wizard({
   useEffect(() => {
     latest.current = data;
   }, [data]);
+  // What a first save passes on to the page it moves to.
+  const passOn = useRef<Omit<Handover, "id">>({ current, drafted, importNote, importSnapshot: null });
+  useEffect(() => {
+    passOn.current = { current, drafted, importNote, importSnapshot: importSnapshot.current };
+  });
 
   const isReview = current === STEPS.length;
   const step = isReview ? null : STEPS[current];
@@ -247,11 +292,19 @@ export default function Wizard({
     const token = `${stepId}:${key}`;
     const mark = drafted[token];
     applyValue(stepId, key, mark?.previous ?? "");
-    clearMark(token);
+    const replaced = mark?.replaced;
+    if (!replaced) {
+      clearMark(token);
+      return;
+    }
+    // The answer the draft replaced comes back with its own mark: from the paper, still to check.
+    setDrafted((prev) => ({ ...prev, [token]: replaced }));
+    const basis = replaced.basis;
+    if (basis) setData((prev) => ({ ...prev, paperMarks: { ...prev.paperMarks, [token]: basis } }));
   }
 
+  // A removed question keeps its mark, so that it is still to check if it is put back.
   function removeField(stepId: string, key: string) {
-    clearMark(`${stepId}:${key}`);
     setData((prev) => {
       const list = prev.removed?.[stepId] ?? [];
       if (list.includes(key)) return prev;
@@ -341,6 +394,7 @@ export default function Wizard({
 
   async function draftField(stepId: string, field: FieldDef) {
     const token = `${stepId}:${field.key}`;
+    const epoch = importEpoch.current;
     startDraft(token);
     try {
       const res = await fetch("/api/ai/fill", {
@@ -350,9 +404,27 @@ export default function Wizard({
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Could not draft an answer.");
-      const previous = data.answers[stepId]?.[field.key] ?? null;
-      applyValue(stepId, field.key, json.value as FieldValue);
-      setDrafted((prev) => ({ ...prev, [token]: { previous } }));
+      if (epoch !== importEpoch.current) {
+        setDraftError(STALE_DRAFT);
+        return;
+      }
+      const previous = latest.current.answers[stepId]?.[field.key] ?? null;
+      // A draft is the AI's, not the paper's: an answer from the paper that it
+      // replaces loses its mark, which undoing the draft puts back.
+      setData((prev) => {
+        const next: PlanData = {
+          ...prev,
+          answers: { ...prev.answers, [stepId]: { ...prev.answers[stepId], [field.key]: json.value as FieldValue } },
+        };
+        if (prev.paperMarks?.[token]) {
+          const paperMarks = { ...prev.paperMarks };
+          delete paperMarks[token];
+          next.paperMarks = paperMarks;
+        }
+        return next;
+      });
+      setDirty(true);
+      setDrafted((prev) => ({ ...prev, [token]: { previous, ...(prev[token] ? { replaced: prev[token] } : {}) } }));
     } catch (e) {
       setDraftError(e instanceof Error ? e.message : "Could not draft an answer.");
     } finally {
@@ -362,6 +434,7 @@ export default function Wizard({
 
   async function draftSection(stepId: string) {
     const token = `${stepId}:*`;
+    const epoch = importEpoch.current;
     startDraft(token);
     try {
       const res = await fetch("/api/ai/fill", {
@@ -377,13 +450,22 @@ export default function Wizard({
         setDraftError("Nothing left to draft in this section.");
         return;
       }
-      setData((prev) => ({
-        ...prev,
-        answers: {
-          ...prev.answers,
-          [stepId]: { ...prev.answers[stepId], ...values },
-        },
-      }));
+      if (epoch !== importEpoch.current) {
+        setDraftError(STALE_DRAFT);
+        return;
+      }
+      setData((prev) => {
+        const paperMarks = { ...prev.paperMarks };
+        for (const k of keys) delete paperMarks[`${stepId}:${k}`];
+        return {
+          ...prev,
+          answers: {
+            ...prev.answers,
+            [stepId]: { ...prev.answers[stepId], ...values },
+          },
+          ...(prev.paperMarks ? { paperMarks } : {}),
+        };
+      });
       setDirty(true);
       setDrafted((prev) => {
         const next = { ...prev };
@@ -399,10 +481,13 @@ export default function Wizard({
 
   // ── Starting from a paper ────────────────────────────────────────────────
 
-  function applyImport(result: PaperImportResult, mode: ImportMode, fileName: string) {
+  function applyImport(result: PaperImportResult, mode: ImportMode, fileName: string): boolean {
     // The plan as it is now, which may have moved on while the paper was read.
     const before = latest.current;
     const applied = applyPaperImport(before, result, mode, fileName);
+    // Nothing in the reading fits the plan as it is now: it is left alone.
+    if (!Object.keys(applied.marks).length && !applied.calcItems) return false;
+    importEpoch.current++;
     importSnapshot.current = { before, after: applied.plan, drafted };
 
     const marks: Record<string, DraftMark> = mode === "replace" ? {} : { ...drafted };
@@ -423,7 +508,15 @@ export default function Wizard({
       ownStudy: applied.ownStudy,
       incomplete: !!result.incomplete,
     });
-    setCurrent(0);
+    // Back to the first section to go through the answers, unless the student
+    // is typing an answer somewhere, which would be pulled away from under them.
+    const focused = document.activeElement;
+    const typing =
+      focused instanceof HTMLElement &&
+      focused.matches("input, textarea, select, [contenteditable='true']") &&
+      !focused.closest("#from-paper");
+    if (!typing) setCurrent(0);
+    return true;
   }
 
   function undoImport() {
@@ -431,6 +524,7 @@ export default function Wizard({
     if (!snapshot) return;
     // Only what is still as the import left it goes back; later work stays.
     const { plan, reverted } = revertPaperImport(latest.current, snapshot.before, snapshot.after);
+    importEpoch.current++;
     setData((prev) => withImportFields(prev, plan));
     setDrafted((prev) => {
       const next = { ...prev };
@@ -445,12 +539,21 @@ export default function Wizard({
     setImportNote(null);
   }
 
-  /** Accept everything that came from a paper, the calculator's numbers included. */
+  /**
+   * Accept what is counted as still to check from a paper, the calculator's
+   * numbers included. Answers in skipped sections or removed questions, which
+   * are not counted, keep their marks for when they are put back.
+   */
   function checkAllFromPaper() {
-    setDrafted((prev) => Object.fromEntries(Object.entries(prev).filter(([, mark]) => !mark.basis)));
+    const counted = new Set(unchecked.tokens);
+    const calc = unchecked.calc;
+    setDrafted((prev) => Object.fromEntries(Object.entries(prev).filter(([token]) => !counted.has(token))));
     setData((prev) => {
-      const next: PlanData = { ...prev, paperMarks: {} };
-      delete next.paperCalc;
+      const next: PlanData = {
+        ...prev,
+        paperMarks: Object.fromEntries(Object.entries(prev.paperMarks ?? {}).filter(([token]) => !counted.has(token))),
+      };
+      if (calc) delete next.paperCalc;
       return next;
     });
     setDirty(true);
@@ -488,6 +591,8 @@ export default function Wizard({
 
   const persist = useCallback(
     async (): Promise<string> => {
+      // The first save moves the plan to a page of its own, which would stop a reading under way.
+      if (!planId && readingNow.current) throw new Error(READING_UNSAVED);
       const payload = withoutServerFields(data);
       if (planId) {
         const res = await fetch(`/api/plans/${planId}`, {
@@ -508,6 +613,7 @@ export default function Wizard({
       });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || "Could not save.");
+      handover = { id: json.id, ...passOn.current, importSnapshot: importSnapshot.current };
       setPlanId(json.id);
       router.replace(`/plan/${json.id}`);
       return json.id as string;
@@ -537,6 +643,18 @@ export default function Wizard({
     }, 1200);
     return () => clearTimeout(t);
   }, [dirty, data, planId, readOnly, persist]);
+
+  // A plan filled in from a paper and not saved yet would be lost with the page.
+  const unsavedImport = !planId && !readOnly && !!data.paperSource;
+  useEffect(() => {
+    if (!unsavedImport) return;
+    const warn = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", warn);
+    return () => window.removeEventListener("beforeunload", warn);
+  }, [unsavedImport]);
 
   // Scroll back to the top when moving between steps — at once for anyone who
   // has asked their device for less motion.
@@ -760,8 +878,13 @@ export default function Wizard({
                 </span>
               )
             )}
+            {!planId && reading && (
+              <span className="max-w-[16rem] text-xs leading-snug text-slate-500">
+                The plan can be saved once the paper has been read.
+              </span>
+            )}
             {!planId && (
-              <button onClick={save} disabled={saving} className="btn btn-primary">
+              <button onClick={save} disabled={saving || reading} className="btn btn-primary">
                 Save &amp; get link
               </button>
             )}
@@ -785,6 +908,7 @@ export default function Wizard({
           }}
           onCheckAll={checkAllFromPaper}
           onGoToUnchecked={goToUnchecked}
+          onBusyChange={onReadingChange}
         />
       )}
 
@@ -888,7 +1012,7 @@ export default function Wizard({
                   <>
                     <PaperCalcNote
                       items={calcFromPaper}
-                      source={data.paperSource}
+                      source={data.paperCalc?.source ?? data.paperSource}
                       paperTarget={
                         data.paperMarks?.["sampleSize:targetN"] === "paper" &&
                         hasValue(data.answers.sampleSize?.targetN) &&
@@ -930,7 +1054,7 @@ export default function Wizard({
                       Every question is optional. Draft one with AI, remove it, or
                       add your own.
                     </p>
-                    <div className="flex shrink-0 flex-wrap items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       {draftedCount > 0 && (
                         <button
                           onClick={() => checkSection(step!.id)}
@@ -1152,7 +1276,7 @@ function FieldRow({
         onChange={onChange}
       />
 
-      {drafted && !disabled && (
+      {drafted && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {basis === "suggested" ? (
             <span className="chip border-slate-300 bg-white text-slate-700">
@@ -1160,16 +1284,29 @@ function FieldRow({
             </span>
           ) : (
             <span className="chip border-citron-400 bg-citron-200 text-citron-900">
-              {basis === "paper" ? "From the paper — check it" : "AI draft — check it"}
+              {basis === "paper" ? "From the paper" : "AI draft"} —{" "}
+              {disabled ? "not checked yet" : "check it"}
             </span>
           )}
-          <button onClick={onAccept} className="btn btn-quiet btn-xs">
-            Looks right
-          </button>
-          <button onClick={onUndo} className="btn btn-quiet btn-xs">
-            <UndoIcon />
-            Undo
-          </button>
+          {!disabled && (
+            <>
+              <button
+                onClick={onAccept}
+                aria-label={`Looks right: ${field.label}`}
+                className="btn btn-quiet btn-xs"
+              >
+                Looks right
+              </button>
+              <button
+                onClick={onUndo}
+                aria-label={`Undo: ${field.label}`}
+                className="btn btn-quiet btn-xs"
+              >
+                <UndoIcon />
+                Undo
+              </button>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -1461,11 +1598,17 @@ function ReviewPanel({
       </aside>
 
       <div className="min-w-0 lg:col-start-1 lg:row-start-1">
+      {readOnly && unchecked.total > 0 && (
+        <p className="mb-4 border border-citron-400 bg-citron-50 px-4 py-3 text-sm leading-relaxed text-slate-700">
+          <span className="font-medium text-slate-900">
+            {toCheck.what.charAt(0).toUpperCase() + toCheck.what.slice(1)} taken from a paper{" "}
+            {toCheck.plural ? "have" : "has"} not been checked yet.
+          </span>{" "}
+          They are marked in the sections.
+        </p>
+      )}
       {!readOnly && unchecked.total > 0 && (
-        <div
-          role="status"
-          className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border border-citron-400 bg-citron-50 px-4 py-3"
-        >
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-x-6 gap-y-2 border border-citron-400 bg-citron-50 px-4 py-3">
           <p className="min-w-0 max-w-2xl text-sm leading-relaxed text-slate-700">
             <span className="font-medium text-slate-900">
               {toCheck.what.charAt(0).toUpperCase() + toCheck.what.slice(1)} from the paper{" "}

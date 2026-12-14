@@ -259,6 +259,92 @@ test("values are read the way the calculator reads what is typed, and no more lo
   assert.equal(calc.items.find((i) => i.key === "ratio")!.shown, "2 : 1");
 });
 
+test("a significance level is used only with the sides it was stated for", () => {
+  const ni = trial("Binary", "Non-inferiority (no worse than)");
+  // A non-inferiority level is one-sided. Taken as two-sided, 2.5% would be halved again.
+  const bare = read(ni, given("pRef", "80"), given("margin", "10"), given("alpha", "0.025"));
+  assert.equal(bare.calc!.state.common.alpha, "0.05");
+  assert.equal(bare.calc!.state.common.sides, "2");
+  assert.deepEqual(bare.calc!.items.map((i) => i.key), ["pRef", "margin"]);
+
+  // Said in words, with or without where it was found, it is used with its level.
+  const said = read(
+    ni,
+    given("pRef", "80"),
+    given("margin", "10"),
+    given("alpha", "0.025"),
+    given("sides", "a one-sided test", null),
+  );
+  assert.equal(said.calc!.state.common.alpha, "0.025");
+  assert.equal(said.calc!.state.common.sides, "1");
+  assert.deepEqual(
+    said.calc!.items.map((i) => [i.key, i.shown]),
+    [
+      ["pRef", "80%"],
+      ["margin", "10 percentage points"],
+      ["alpha", "0.025"],
+      // In the calculator's own words for a comparison made in one direction.
+      ["sides", "the level above is already one-sided"],
+    ],
+  );
+  // The sides alone, with no level to apply them to, are left out.
+  const sides = read(ni, given("pRef", "80"), given("margin", "10"), given("sides", "1"));
+  assert.equal(sides.calc!.state.common.sides, "2");
+  assert.deepEqual(sides.calc!.items.map((i) => i.key), ["pRef", "margin"]);
+  // Words for both are no answer.
+  const both = read(ni, given("pRef", "80"), given("alpha", "0.025"), given("sides", "one- or two-sided"));
+  assert.equal(both.calc!.state.common.alpha, "0.05");
+
+  // Comparing two groups for a difference is two-sided unless said otherwise: the level stands alone.
+  const sup = read(trial(), given("pRef", "30"), given("pIdx", "20"), given("alpha", "0.01"));
+  assert.equal(sup.calc!.state.common.alpha, "0.01");
+  assert.equal(sup.calc!.state.common.sides, "2");
+  const tailed = read(trial(), given("pRef", "30"), given("alpha", "0.01"), given("sides", "two-tailed"));
+  assert.equal(tailed.calc!.state.common.sides, "2");
+  assert.deepEqual(tailed.calc!.items.map((i) => i.key), ["pRef", "alpha", "sides"]);
+});
+
+test("a percentage is never guessed at from a number that could be a proportion", () => {
+  // 0.3 could be 0.3%, or a proportion of 0.3 — thirty per cent. It is left out.
+  const bare = read(trial(), given("pRef", "0.3"), given("pIdx", "20"), given("dropout", "0.1"));
+  assert.deepEqual(bare.inputs, { pIdx: "20", effectAs: "percent" });
+  assert.equal(bare.calc!.state.common.dropout, "0");
+  // With its sign, or the word, it is a percentage.
+  const signed = read(trial(), given("pRef", "0.8%"), given("pIdx", "0.4 per cent"));
+  assert.deepEqual(signed.inputs, { pRef: "0.8", pIdx: "0.4", effectAs: "percent" });
+  // Power is never below 1%: 0.9 can only be 90%.
+  assert.equal(read(trial(), given("pRef", "30"), given("power", "0.9")).calc!.state.common.power, "90");
+
+  // Two numbers are not one: "30, 20" is not thirty point two.
+  for (const two of ["30, 20", "30 20", "30-40", "30 to 40"]) {
+    const { inputs } = read(trial(), given("pRef", two), given("pIdx", "20"));
+    assert.deepEqual(inputs, { pIdx: "20", effectAs: "percent" }, two);
+  }
+  // A decimal comma, or a unit after the number, is still one number.
+  assert.deepEqual(read(trial("Continuous"), given("diff", "2,5 mmHg"), given("sd", "8")).inputs, { diff: "2.5", sd: "8" });
+});
+
+test("a margin is a size, whichever way the document writes it", () => {
+  const ni = trial("Binary", "Non-inferiority (no worse than)");
+  const { calc, inputs } = read(ni, given("pRef", "80"), given("margin", "-10"));
+  assert.equal(inputs.margin, "10");
+  assert.equal(calc!.items.find((i) => i.key === "margin")!.shown, "10 percentage points");
+});
+
+test("an expected difference between the groups is used only when it is said which way is worse", () => {
+  const ni = trial("Binary", "Non-inferiority (no worse than)");
+  const unsaid = read(ni, given("pRef", "80"), given("pIdx", "85"), given("margin", "10"));
+  assert.deepEqual(Object.keys(unsaid.inputs).sort(), ["margin", "pRef"]);
+
+  const said = read(ni, given("pRef", "80"), given("pIdx", "85"), given("margin", "10"), given("outcomeIs", "good", null));
+  assert.deepEqual(said.inputs, { pRef: "80", pIdx: "85", margin: "10", outcomeIs: "good" });
+  assert.ok(said.outcome?.ok);
+
+  // The same in both groups needs no direction.
+  const same = read(ni, given("pRef", "80"), given("pIdx", "80"), given("margin", "10"));
+  assert.equal(same.inputs.pIdx, "80");
+});
+
 test("a value the calculator rejects is left out, and the rest are kept", () => {
   const { request, calc, inputs } = read(
     trial(),
@@ -378,6 +464,19 @@ test("the numbers stay marked as the paper's until the student changes them", ()
   assert.deepEqual(stillFromPaper(calc.state, undefined), []);
   // A note damaged in storage is not trusted.
   assert.deepEqual(stillFromPaper(calc.state, { method: calc.state.method, items: null as never }), []);
+
+  // A number the calculator no longer shows is no longer there to check…
+  const asRisk = {
+    ...calc.state,
+    inputs: { twoProportions: { ...calc.state.inputs.twoProportions, effectAs: "rr" } },
+  };
+  assert.deepEqual(stillFromPaper(asRisk, note).map((i) => i.key), ["pRef", "ratio"]);
+  // …and a value stored as a number is read as that number.
+  const numeric = {
+    ...calc.state,
+    inputs: { twoProportions: { ...calc.state.inputs.twoProportions, pRef: 30 as unknown as string } },
+  };
+  assert.deepEqual(stillFromPaper(numeric, note).map((i) => i.key), ["pRef", "pIdx", "ratio"]);
 });
 
 test("a calculation fits a plan only while the plan still calls for it", () => {

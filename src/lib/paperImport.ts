@@ -5,7 +5,7 @@
 // read in passes. The first settles the handful of answers that decide which
 // questions exist at all, and which sample-size calculation fits: the kind of
 // question, the design, the types of the outcome and exposure. The second
-// answers every question that applies to that study, while a third fills in
+// answers the questions that apply to that study, while a third fills in
 // the calculator (see paperCalc.ts). Everything here is pure: the wording of
 // the requests is in paperPrompts.ts, and the route does the talking to the AI.
 
@@ -16,10 +16,12 @@ import {
   type AnswerBasis,
   type FieldDef,
   type FieldValue,
-  type PaperCalcItem,
+  type PaperCalcNote,
   type PlanData,
+  MAX_SOURCE_CHARS,
   STEPS,
   activeSteps,
+  asPaperCalcItems,
   emptyPlan,
   hasValue,
   planContext,
@@ -335,11 +337,13 @@ export function countImported(imported: ImportedAnswers): { paper: number; sugge
 // ───────────────────────── into the plan, and back out ─────────────────────────
 
 export interface AppliedImport {
-  /** The plan with the paper's answers in it. */
+  /** The plan with the paper's answers in it: the plan as it was, if none of them fits it now. */
   plan: PlanData;
   /** "<stepId>:<fieldKey>" of every answer put in, with where it came from. */
   marks: Record<string, AnswerBasis>;
+  /** Answers taken from the paper. */
   paper: number;
+  /** Answers proposed where the paper is silent, not counting the two below. */
   suggested: number;
   /** How many of the paper's numbers went into the sample-size calculator. */
   calcItems: number;
@@ -347,29 +351,12 @@ export interface AppliedImport {
   ownStudy: string[];
 }
 
-const str = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
-
-/** The list of a paper's numbers as it is safe to store: plain strings, bounded. */
-function calcItems(items: unknown): PaperCalcItem[] {
-  if (!Array.isArray(items)) return [];
-  return items
-    .filter((i) => i && typeof i === "object" && typeof i.key === "string" && typeof i.value === "string")
-    .slice(0, 40)
-    .map((i) => ({
-      key: str(i.key, 40),
-      scope: i.scope === "setting" ? "setting" : "input",
-      label: str(i.label, 160),
-      value: str(i.value, 80),
-      shown: str(i.shown, 160),
-      from: str(i.from, 240),
-    }));
-}
-
 /**
  * Put what was read from a paper into the plan as it is now. The plan may
  * have moved on while the paper was being read, so the answers are fitted to
  * it again: what the student has answered in the meantime stays theirs, and an
- * answer to a question the plan no longer asks is left out.
+ * answer to a question the plan no longer asks is left out. If nothing is left
+ * to put in, the plan is returned as it was, title and all.
  */
 export function applyPaperImport(
   now: PlanData,
@@ -393,6 +380,23 @@ export function applyPaperImport(
   }
   let plan: PlanData = { ...base, answers };
   ({ plan, imported } = pruneImported(plan, imported));
+  const source = (result.source || fileName).slice(0, MAX_SOURCE_CHARS);
+
+  // The calculator is set up only if it is not in use and the plan still calls
+  // for the calculation the numbers were read for.
+  let paperCalc: PaperCalcNote | null = null;
+  let inCalculator = 0;
+  const state = asCalcState(result.calc?.state);
+  if (state && !asCalcState(plan.calc) && calcFitsPlan(plan, state)) {
+    const note: PaperCalcNote = { method: state.method, items: asPaperCalcItems(result.calc?.items), source };
+    inCalculator = stillFromPaper(state, note).length;
+    if (inCalculator) paperCalc = note;
+  }
+  if (!Object.keys(imported).length && !paperCalc) {
+    return { plan: now, marks: {}, paper: 0, suggested: 0, calcItems: 0, ownStudy: [] };
+  }
+  if (paperCalc) plan = { ...plan, calc: state!, paperCalc };
+
   // What no document can answer starts at "not yet": approval and registration.
   if (Object.keys(imported).length) ({ plan, imported } = applyOwnStudyDefaults(plan, imported));
 
@@ -400,36 +404,55 @@ export function applyPaperImport(
   for (const [stepId, byKey] of Object.entries(imported)) {
     for (const [key, answer] of Object.entries(byKey)) marks[`${stepId}:${key}`] = answer.basis;
   }
+  const ownStudy = OWN_STUDY.filter((id) => id.replace(".", ":") in marks);
+  const counts = countImported(imported);
   const untitled = !now.title.trim() || now.title === emptyPlan().title;
   plan = {
     ...plan,
     title: result.title && (untitled || mode === "replace") ? result.title : now.title,
     // Marks on answers that were there before stay; replacing leaves none.
     paperMarks: { ...(mode === "replace" ? {} : now.paperMarks), ...marks },
-    paperSource: result.source || fileName,
+    paperSource: sources(now, mode, source),
   };
-
-  // The calculator is set up only if it is not in use and the plan still calls
-  // for the calculation the numbers were read for.
-  let inCalculator = 0;
-  const state = asCalcState(result.calc?.state);
-  if (state && !asCalcState(plan.calc) && calcFitsPlan(plan, state)) {
-    const paperCalc = { method: state.method, items: calcItems(result.calc?.items) };
-    inCalculator = stillFromPaper(state, paperCalc).length;
-    if (inCalculator) plan = { ...plan, calc: state, paperCalc };
-  }
 
   return {
     plan,
     marks,
-    ...countImported(imported),
+    paper: counts.paper,
+    // The two starting answers about the student's own study are not the paper's silence filled in.
+    suggested: counts.suggested - ownStudy.length,
     calcItems: inCalculator,
-    ownStudy: OWN_STUDY.filter((id) => id.replace(".", ":") in marks).map((id) => id.split(".")[1]),
+    ownStudy: ownStudy.map((id) => id.split(".")[1]),
   };
+}
+
+/**
+ * The papers the plan's unchecked answers come from. A paper read into a plan
+ * that still holds unchecked answers or numbers from an earlier one is named
+ * beside it, so that those are not taken for the new paper's.
+ */
+function sources(now: PlanData, mode: ImportMode, source: string): string {
+  const earlier = mode === "replace" || !now.paperSource || !uncheckedFromPaper(now).total ? "" : now.paperSource;
+  if (!earlier || earlier.includes(source)) return earlier || source;
+  const both = `${earlier}; ${source}`;
+  return both.length <= MAX_SOURCE_CHARS ? both : source;
 }
 
 const sameValue = (a: FieldValue | undefined, b: FieldValue | undefined) =>
   (hasValue(a) ? JSON.stringify(a) : "") === (hasValue(b) ? JSON.stringify(b) : "");
+
+/**
+ * A value written out with the keys of each object in order. A plan that has
+ * been saved comes back from the database with its keys in another order,
+ * which is no change.
+ */
+function canonical(value: unknown): string {
+  return JSON.stringify(value ?? null, (_key, v: unknown) =>
+    v && typeof v === "object" && !Array.isArray(v)
+      ? Object.fromEntries(Object.entries(v).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
+      : v,
+  );
+}
 
 /** Set a key of the plan, or take it out when there is nothing to set. */
 function put<K extends keyof PlanData>(plan: PlanData, key: K, value: PlanData[K] | undefined): void {
@@ -482,7 +505,7 @@ export function revertPaperImport(
   if (now.title === after.title) plan.title = before.title;
   put(plan, "paperSource", before.paperSource);
   // The calculator goes back only if it has not been worked on since.
-  if (JSON.stringify(now.calc ?? null) === JSON.stringify(after.calc ?? null)) {
+  if (canonical(now.calc) === canonical(after.calc)) {
     put(plan, "calc", before.calc);
     put(plan, "paperCalc", before.paperCalc);
   }
@@ -496,6 +519,8 @@ export interface Unchecked {
   total: number;
   /** The answers alone. */
   answers: number;
+  /** Those answers, as "<stepId>:<fieldKey>". */
+  tokens: string[];
   /** The sample-size calculator still holds numbers from the paper. */
   calc: boolean;
   /** The same count for each section that has something to check. */
@@ -511,15 +536,16 @@ export interface Unchecked {
 export function uncheckedFromPaper(plan: PlanData): Unchecked {
   const marks = plan.paperMarks && typeof plan.paperMarks === "object" ? plan.paperMarks : {};
   const byStep: Record<string, number> = {};
-  let answers = 0;
+  const tokens: string[] = [];
   let calc = false;
   let firstStep: string | null = null;
   for (const step of activeSteps(plan)) {
     const given = plan.answers[step.id] ?? {};
-    let n = visibleFields(plan, step).filter(
-      (f) => `${step.id}:${f.key}` in marks && hasValue(given[f.key]),
-    ).length;
-    answers += n;
+    const here = visibleFields(plan, step)
+      .filter((f) => `${step.id}:${f.key}` in marks && hasValue(given[f.key]))
+      .map((f) => `${step.id}:${f.key}`);
+    tokens.push(...here);
+    let n = here.length;
     // The calculator's numbers count once, for as long as any is still the paper's.
     if (step.id === "sampleSize" && stillFromPaper(asCalcState(plan.calc), plan.paperCalc).length) {
       calc = true;
@@ -529,7 +555,7 @@ export function uncheckedFromPaper(plan: PlanData): Unchecked {
     byStep[step.id] = n;
     firstStep ??= step.id;
   }
-  return { total: answers + (calc ? 1 : 0), answers, calc, byStep, firstStep };
+  return { total: tokens.length + (calc ? 1 : 0), answers: tokens.length, tokens, calc, byStep, firstStep };
 }
 
 /** What is still to check, as the subject of a sentence: "12 answers and the sample-size numbers". */
