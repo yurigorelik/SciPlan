@@ -162,20 +162,32 @@ test("the calculator request names the calculation, the aim and every input", ()
   assert.match(prompt, /The calculator calls the two groups compared "intervention" and "control"\. If the document compares more than two groups, keep to one pair/);
   assert.deepEqual(keysIn(prompt), request.questions.map((q) => q.id));
 
-  assert.match(prompt, /key: calc\.pIdx\ninput: Outcome in the intervention group\nvalue: a percentage from 0 to 100\n[^\n]+\napplies: only when calc\.effectAs is percent/);
+  assert.match(
+    prompt,
+    /key: calc\.pIdx\ninput: Outcome in the intervention group\nvalue: a percentage from 0 to 100, written with its % sign: 30%\. Where the document gives a proportion, convert it: 0\.30 is 30%\n[^\n]+\napplies: only when calc\.effectAs is percent/,
+  );
+  // A percentage keeps its sign, so that 0.3 cannot be read as 0.3%.
+  assert.match(prompt, /- VALUE is the bare value in the form the input asks for: no units and no words\. Only a percentage keeps its sign \(30%\), so that it cannot be taken for a proportion\./);
   assert.match(prompt, /key: calc\.effectAs\n[^\n]+\nvalue: one of: percent \([^)]+\); rr \(/);
   assert.match(prompt, /key: calc\.power\n[^\n]+\n[^\n]+\n[^\n]+\nif left out, the calculator uses: 80/);
   assert.match(prompt, /key: calc\.ratio\ninput: Group sizes, intervention : control\nvalue: two numbers separated by a colon/);
 
   // The rules that keep invented numbers out.
   assert.match(prompt, /Use only numbers that are in the document/);
+  assert.match(prompt, /Never work a number out, except to put what the document gives into the form an input takes/);
+  // An effect the study found is the last resort, and is to be labelled as one.
+  assert.match(prompt, /3\. Failing both, for the effect to detect: the effect the study found\.[^\n]+say in "from" that it is what the study observed/);
+  // With no groups settled beforehand, the request says which pair to keep to.
+  assert.match(prompt, /keep to one pair — the one its sample-size calculation compares or, failing that, the one its main result rests on/);
   assert.match(prompt, /Do not give the sample size itself/);
   assert.match(prompt, /<answer key="calc\.KEY" from="[^"]+">VALUE<\/answer>/);
 });
 
 test("what the first request settled is passed on to the requests that follow", () => {
   const settled = { outcome: "wound infection within 30 days", groups: "early mobilisation versus usual care" };
-  const told = /Settled when the document was first read, and to be kept to:\n- the primary outcome: wound infection within 30 days\n- the groups compared: early mobilisation versus usual care\n\n/;
+  // Quoted, and said to be the words of the first reading: they are the AI's, not the site's.
+  const told =
+    /Settled when the document was first read, in the words of that reading\. Keep to them wherever [^\n]+ is meant:\n- the primary outcome: "wound infection within 30 days"\n- the groups compared: "early mobilisation versus usual care"\n\n/;
 
   const answers = answersPrompt(TRIAL, paperQuestions(TRIAL), settled);
   assert.match(answers, told);
@@ -189,12 +201,12 @@ test("what the first request settled is passed on to the requests that follow", 
   // The calculator's two names are tied to the groups in the order they were given.
   assert.match(
     calc,
-    /calls the two groups compared "intervention" and "control": of the groups named above, the first is "intervention" and the second is "control"\./,
+    /calls the two groups compared "intervention" and "control": of the two groups named above, the first is "intervention" and the second is "control"\. Give the numbers for those two groups;/,
   );
 
   // Only what was settled is passed on, and nothing when nothing was.
   const outcomeOnly = answersPrompt(TRIAL, paperQuestions(TRIAL), { outcome: "pain at 6 weeks", groups: "" });
-  assert.match(outcomeOnly, /kept to:\n- the primary outcome: pain at 6 weeks\n\nNow answer/);
+  assert.match(outcomeOnly, /is meant:\n- the primary outcome: "pain at 6 weeks"\n\nNow answer/);
   for (const none of [undefined, { outcome: "", groups: "" }]) {
     assert.doesNotMatch(answersPrompt(TRIAL, paperQuestions(TRIAL), none), /Settled when/);
     const plain = calcPrompt(TRIAL, request, none);
@@ -217,6 +229,10 @@ test("the first request asks for the outcome and the groups the later requests a
   assert.match(prompt, /<groups>[^<]+<\/groups>/);
   // Which group comes first is spelt out: the calculator's numbers depend on it.
   assert.match(prompt, /as "A versus B": first the group given the intervention, or with the exposure, or \(in a case-control study\) with the condition/);
+  // With more than two groups, the pair is the one the sample size rests on.
+  assert.match(prompt, /more than two groups, name the two that its sample-size calculation compares/);
+  // Nothing about the document is to come from memory.
+  assert.match(prompt, /<source>[^<]*Give only the parts the document itself shows/);
   // Both may be left out, for the studies that have neither.
   assert.match(prompt, /Leave this tag out for a study that has no such outcome/);
   assert.match(prompt, /Leave this tag out if the study compares no groups/);
@@ -295,6 +311,7 @@ test("the system prompt is fixed text, so the document it precedes stays cached"
   assert.match(IMPORT_SYSTEM_PROMPT, /ethics approval and registration numbers/);
   // Results are given where a question asks for them, and nowhere else.
   assert.match(IMPORT_SYSTEM_PROMPT, /only where a question asks for them/);
-  assert.match(IMPORT_SYSTEM_PROMPT, /go by the fuller account/);
+  assert.match(IMPORT_SYSTEM_PROMPT, /go by the fuller account of what was done/);
+  assert.match(IMPORT_SYSTEM_PROMPT, /do not supply it from what you may know of the study from elsewhere/);
   assert.match(IMPORT_SYSTEM_PROMPT, /Write in English, whatever language the document is in/);
 });

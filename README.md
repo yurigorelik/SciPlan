@@ -117,10 +117,12 @@ first so that the later ones read it at a fraction of the cost:
    design, and
 3. **the inputs of the sample-size calculator**, side by side with them.
 
-A request that fails is made once more. The questions are asked a second time
-if the reply was cut short or brought further questions into the plan, and the
-calculator's inputs again if the answers change which calculation fits. A
-reading normally takes a minute or two and is stopped after four and a half.
+A request whose reply fails part-way through is made once more (one that fails
+before its reply begins has been retried by the SDK already). The questions are
+asked a second time if the reply was cut short or brought further questions
+into the plan, and the calculator's inputs again if the answers change which
+calculation fits. A reading normally takes a minute or two and is stopped after
+four and a half.
 
 - Every answer arrives as a draft, marked **From the paper** or **Not in the
   paper — suggested**, until the student edits or accepts it. The marks are

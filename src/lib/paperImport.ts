@@ -186,10 +186,17 @@ export function parseImportAnswers(text: string): Record<string, { text: string;
   return out;
 }
 
-/** The text of one `<tag>…</tag>` in the reply, or "". */
+/** The most of a tag's text that is read, in characters. */
+const MAX_TAG_TEXT = 4000;
+
+/** The text of the first `<tag>…</tag>` in the reply, or "". */
 export function parseTag(text: string, tag: string): string {
-  const m = new RegExp(`<${tag}>([\\s\\S]*?)</${tag}>`).exec(text);
-  return m ? unescapeXml(m[1].trim()) : "";
+  const open = text.indexOf(`<${tag}>`);
+  if (open < 0) return "";
+  const start = open + tag.length + 2;
+  const close = text.indexOf(`</${tag}>`, start);
+  if (close < 0) return "";
+  return unescapeXml(text.slice(start, Math.min(close, start + MAX_TAG_TEXT)).trim());
 }
 
 /** "Not reported", "N/A": the absence of an answer, written out. */

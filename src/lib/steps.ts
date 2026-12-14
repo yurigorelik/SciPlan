@@ -1326,6 +1326,8 @@ export interface PaperCalcNote {
   /** The calculation they belong to. */
   method: string;
   items: PaperCalcItem[];
+  /** The paper they were found in, as a short citation. */
+  source?: string;
 }
 
 export type FinalizeStatus = "idle" | "processing" | "done" | "error";
@@ -1414,7 +1416,61 @@ export function asPlanData(value: unknown): PlanData {
   const plan = { ...emptyPlan(), ...v };
   if (!plan.answers || typeof plan.answers !== "object") plan.answers = {};
   if (typeof plan.title !== "string") plan.title = emptyPlan().title;
+  // What reading a paper leaves in a plan is shown as text throughout the
+  // wizard. Anything else stored under these names is dropped, so that it
+  // cannot keep the plan from opening.
+  if (plan.paperSource !== undefined) {
+    if (typeof plan.paperSource === "string") plan.paperSource = plan.paperSource.slice(0, MAX_SOURCE_CHARS);
+    else delete plan.paperSource;
+  }
+  if (plan.paperMarks !== undefined) plan.paperMarks = asPaperMarks(plan.paperMarks);
+  if (plan.paperCalc !== undefined) {
+    const note = asPaperCalcNote(plan.paperCalc);
+    if (note) plan.paperCalc = note;
+    else delete plan.paperCalc;
+  }
   return plan;
+}
+
+/** The longest citation of a paper that is kept, in characters. */
+export const MAX_SOURCE_CHARS = 600;
+
+/** Marks as they are safe to use: answers by "<stepId>:<fieldKey>", each from the paper or suggested. */
+function asPaperMarks(value: unknown): Record<string, AnswerBasis> {
+  const out: Record<string, AnswerBasis> = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [token, basis] of Object.entries(value).slice(0, 2000)) {
+    if (basis === "paper" || basis === "suggested") out[token] = basis;
+  }
+  return out;
+}
+
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+/** The list of a paper's numbers as it is safe to store and to show: plain strings, bounded. */
+export function asPaperCalcItems(items: unknown): PaperCalcItem[] {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((i) => i && typeof i === "object" && typeof i.key === "string" && typeof i.value === "string")
+    .slice(0, 40)
+    .map((i) => ({
+      key: text(i.key, 40),
+      scope: i.scope === "setting" ? "setting" : "input",
+      label: text(i.label, 160),
+      value: text(i.value, 80),
+      shown: text(i.shown, 160),
+      from: text(i.from, 240),
+    }));
+}
+
+/** The note of a paper's numbers in the calculator as it is safe to use, or null if it holds none. */
+export function asPaperCalcNote(value: unknown): PaperCalcNote | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as { method?: unknown; items?: unknown; source?: unknown };
+  const items = asPaperCalcItems(v.items);
+  if (typeof v.method !== "string" || !items.length) return null;
+  const source = text(v.source, MAX_SOURCE_CHARS);
+  return { method: v.method.slice(0, 40), items, ...(source ? { source } : {}) };
 }
 
 /** Is this whole section skipped? */

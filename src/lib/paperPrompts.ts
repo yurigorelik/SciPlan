@@ -94,10 +94,11 @@ const NOTES: Record<string, Note> = {
   "sampleSize.targetN":
     "the sample size the document planned for: the total, the number in each group and any allowance for dropout. Only if it reports no planned size, give instead the number it included, and say that this is what the figure is. Never give both",
   "sampleSize.assumptions":
-    "the assumptions of the document's own sample-size calculation, as it reports them: the effect or precision aimed for, the variability or baseline risk, the power and significance level, dropout, clustering — and where it says each figure came from. If the document reports no calculation, say in one line what did decide its size (every eligible record, saturation, a fixed period of recruitment)",
+    "the assumptions of the document's own sample-size calculation, as it reports them: the effect or precision aimed for, the variability or baseline risk, the power and significance level, dropout, clustering — and where it says each figure came from. If the document reports no calculation, say in one line what did decide its size (every eligible record, saturation, a fixed period of recruitment), or leave this question out if it does not say",
   "analysis.primaryTest":
     "the method the document uses for the main analysis of its primary outcome; choose the closest option",
-  "analysis.effectMeasure": "the measure in which the document reports its main result",
+  "analysis.effectMeasure":
+    "the measure in which the document reports its main result or, for a protocol, plans to report it",
   "analysis.subgroups":
     "the subgroup analyses the document specifies. Leave this question out if it has none",
   "analysis.software":
@@ -180,10 +181,16 @@ export interface Settled {
 
 function settledLines(settled: Settled | undefined): string[] {
   const lines = [
-    settled?.outcome ? `- the primary outcome: ${settled.outcome}` : "",
-    settled?.groups ? `- the groups compared: ${settled.groups}` : "",
+    settled?.outcome ? `- the primary outcome: "${settled.outcome}"` : "",
+    settled?.groups ? `- the groups compared: "${settled.groups}"` : "",
   ].filter(Boolean);
-  return lines.length ? ["Settled when the document was first read, and to be kept to:", ...lines, ""] : [];
+  return lines.length
+    ? [
+        "Settled when the document was first read, in the words of that reading. Keep to them wherever an answer or a number depends on which outcome, or which two groups, is meant:",
+        ...lines,
+        "",
+      ]
+    : [];
 }
 
 /** The first request: identify the document and frame its study. */
@@ -193,11 +200,11 @@ export function framePrompt(plan: PlanData, frame: ImportQuestion[]): string {
     "Start by identifying the document and framing its study.",
     "",
     "First output these tags:",
-    "<source>a short citation of the document, as far as it shows them: first author et al., year, title, journal or registry</source>",
+    "<source>a short citation of the document: first author et al., year, title, journal or registry. Give only the parts the document itself shows, and leave out the rest</source>",
     "<title>a working title of at most 12 words for a new study of the same kind, naming the population, the intervention or exposure, and the outcome</title>",
     "<outcome>the study's primary outcome, in a few words: the one the document names as primary or, if it names none, the one its sample size or main analysis rests on. Leave this tag out for a study that has no such outcome, as a qualitative study has none</outcome>",
-    '<groups>the two groups the study\'s main comparison is between, in a few words each, as "A versus B": first the group given the intervention, or with the exposure, or (in a case-control study) with the condition; then the control or reference group. Leave this tag out if the study compares no groups</groups>',
-    "The other requests made about this document are told the outcome and the groups you name here, so that every answer describes the same comparison.",
+    '<groups>the two groups the study\'s main comparison is between, in a few words each, as "A versus B": first the group given the intervention, or with the exposure, or (in a case-control study) with the condition; then the control or reference group. Where the study has more than two groups, name the two that its sample-size calculation compares or, if it reports no calculation, the two its main result compares, and add the others in brackets: "A versus B (also C)". Leave this tag out if the study compares no groups</groups>',
+    "The other requests made about this document are told the outcome and the groups you name here, so that every answer and every number describes the same comparison.",
     "",
     "If the document gives no account of a study or a review that a new one could be modelled on — it is an invoice, a lecture, an editorial or commentary, a blank or illegible scan — output only <unusable>one sentence saying what the document is</unusable> and stop. A thesis, a report, a registry entry or a conference abstract that describes a study is usable.",
     ...(soFar
@@ -236,7 +243,7 @@ export function answersPrompt(plan: PlanData, questions: ImportQuestion[], settl
 function valueForm(q: CalcQuestion): string {
   switch (q.type) {
     case "percent":
-      return `a percentage from 0 to 100${q.unit && q.unit !== "%" ? `, in ${q.unit}` : ""}`;
+      return `a percentage from 0 to 100${q.unit && q.unit !== "%" ? `, in ${q.unit}` : ""}, written with its % sign: 30%. Where the document gives a proportion, convert it: 0.30 is 30%`;
     case "select":
       return `one of: ${(q.options ?? []).map((o) => `${o.value} (${o.label})`).join("; ")} — give only what comes before the bracket`;
     case "list":
@@ -289,9 +296,9 @@ export function calcPrompt(plan: PlanData, request: CalcRequest, settled?: Settl
       ? [
           `The calculator calls the two groups compared "${request.names.idx}" and "${request.names.ref}"${
             settled?.groups
-              ? `: of the groups named above, the first is "${request.names.idx}" and the second is "${request.names.ref}"`
-              : ""
-          }. If the document compares more than two groups, keep to one pair — the comparison its main result rests on — and say in "from" which two groups a number is for.`,
+              ? `: of the two groups named above, the first is "${request.names.idx}" and the second is "${request.names.ref}". Give the numbers for those two groups; if the document's calculation is for another pair, give its numbers and say in "from" which groups they are for.`
+              : `. If the document compares more than two groups, keep to one pair — the one its sample-size calculation compares or, failing that, the one its main result rests on — and say in "from" which two groups a number is for.`
+          }`,
         ]
       : []),
     "",
@@ -299,16 +306,19 @@ export function calcPrompt(plan: PlanData, request: CalcRequest, settled?: Settl
     "",
     "Where a number may come from, in order of preference:",
     "1. The assumptions of the document's own sample-size calculation.",
-    "2. Where it states none for an input: what the document reports having found — the outcome in its control or comparison group, the standard deviation of the outcome, a correlation — or a difference it calls clinically important.",
+    "2. Where it states none for an input: for the effect to detect, a difference the document calls clinically important; for the rest, what it reports having found — the outcome in its control or comparison group, the standard deviation of the outcome, a correlation.",
+    '3. Failing both, for the effect to detect: the effect the study found. That is a weaker basis than an effect chosen in advance, so say in "from" that it is what the study observed.',
     "",
     "Rules:",
-    "- Use only numbers that are in the document. Never supply a typical or conventional value, and never work a number out, except to restate one the document gives (a percentage from a count and its total, a ratio from the two group sizes).",
+    "- Use only numbers that are in the document. Never supply a typical or conventional value. Never work a number out, except to put what the document gives into the form an input takes: a percentage from a count and its total, a ratio from the two group sizes, the difference between two means it reports.",
+    '- Where the document gives a standard deviation for each group and none for the groups together, give the larger and say so in "from".',
+    '- If a figure is plainly misprinted — a proportion of 0.2 printed as "0.2%" where the rest of the document shows that 20% is meant — give what is meant and say in "from" what the document prints.',
     "- If the document gives no number for an input, leave that input out; the student will supply it. An empty input is better than a guessed one.",
     "- Do not give the sample size itself. The calculator works it out.",
     "",
     "Output one block for each input you can fill, and nothing else:",
     '<answer key="calc.KEY" from="where the number is in the document, and what it is there">VALUE</answer>',
-    "- VALUE is the bare value in the form the input asks for: no units, no % sign, no words.",
+    "- VALUE is the bare value in the form the input asks for: no units and no words. Only a percentage keeps its sign (30%), so that it cannot be taken for a proportion.",
     '- "from" is a few plain words, without quotation marks or angle brackets — for example: sample-size calculation in Methods, assumed event rate in the control group. Say so when a number is a result the study observed rather than an assumption it planned with.',
     "",
     'The inputs. Their meanings are worded for the student who will use the calculator: where one says "you", read the study in the document.',

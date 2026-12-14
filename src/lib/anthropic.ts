@@ -146,7 +146,8 @@ Which study to describe:
 - The main study in the document. If it reports several, the principal one. If the document is a review, plan the review. If it is a protocol, describe the study as planned.
 - Describe the methods, not the history: what is done, to whom, how it is measured and how it is analyzed. Write it as a plan ("Adults aged 18 or over admitted with…"), not as a report of what happened ("We enrolled 412 patients between 2015 and 2018…"). Give the study's results, and the numbers it ended up with, only where a question asks for them.
 - Leave behind what belongs to the original study alone and cannot carry over to a new one: its ethics approval and registration numbers, its funders, the names of its investigators and institutions, its calendar dates.
-- Where the document disagrees with itself — its abstract with its methods, say — go by the fuller account.
+- Where the document disagrees with itself — its abstract with its methods, or the name it gives a method with what it describes doing — go by the fuller account of what was done.
+- Take everything you say about the study from the document. Where something is not in it — an author's name, a year, a figure — do not supply it from what you may know of the study from elsewhere.
 
 Output format:
 <answer key="THE_KEY" basis="paper">the answer</answer>

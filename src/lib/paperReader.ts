@@ -28,8 +28,11 @@ export interface Reply {
   cutOff: boolean;
 }
 
+/** What a request is for. */
+export type Asked = "framing" | "answers" | "calculator";
+
 /** Put one request about the document to the AI. */
-export type Ask = (prompt: string, maxTokens: number, signal: AbortSignal) => Promise<Reply>;
+export type Ask = (prompt: string, maxTokens: number, signal: AbortSignal, what: Asked) => Promise<Reply>;
 
 export type ReadStage = "framing" | "answering";
 
@@ -83,9 +86,17 @@ function answerCount(imported: ImportedAnswers): number {
   return paper + suggested;
 }
 
-/** A line of the first reply that the later requests are told, or "" if it says nothing. */
+/**
+ * A line of the first reply that the later requests are told, or "" if it says
+ * nothing. It is passed on as a quoted label, so it is kept short and free of
+ * the characters that would end the quotation or open a tag.
+ */
 function settledTag(reply: string, tag: string): string {
-  const text = parseTag(reply, tag).replace(/\s+/g, " ").slice(0, 240);
+  const text = parseTag(reply, tag)
+    .replace(/["“”<>]/g, "")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 240);
   // "None", "not applicable": the absence of one, written out.
   return /^(?:none|n\/?a|not applicable|unknown|no (?:primary )?outcome|no groups?(?: (?:are )?compared)?|[-–—?]+)[.!]?$/i.test(text)
     ? ""
@@ -116,23 +127,32 @@ export async function readPaper(askOnce: Ask, base: PlanData, options: ReadOptio
   // A reply takes a minute or so to arrive, and the service can fail part-way
   // through it. One more try is cheap — the document has been read already and
   // is cached — and saves the student from starting the whole reading again.
-  const ask: Ask = async (prompt, maxTokens, sig) => {
+  const ask: Ask = async (prompt, maxTokens, sig, what) => {
     try {
-      return await askOnce(prompt, maxTokens, sig);
+      return await askOnce(prompt, maxTokens, sig, what);
     } catch (err) {
       if (sig.aborted || err instanceof PaperReadError || !retry(err)) throw err;
-      return askOnce(prompt, maxTokens, sig);
+      return askOnce(prompt, maxTokens, sig, what);
     }
   };
 
   // ── First: what kind of study is this? ────────────────────────────────────
   onStage?.("framing");
   const frame = frameQuestions(plan);
-  const first = await ask(framePrompt(plan, frame), FRAME_TOKENS, signal);
+  const first = await ask(framePrompt(plan, frame), FRAME_TOKENS, signal, "framing");
   const unusable = parseTag(first.text, "unusable");
   if (unusable) {
+    // What the AI says the document is helps the student see what went wrong,
+    // but they are the AI's words about a document nobody has vetted: they are
+    // shown as a quotation, short, and without anything that reads as a link.
+    const said = unusable
+      .replace(/\s+/g, " ")
+      .replace(/\b(?:https?:\/\/|www\.)\S+/gi, "")
+      .replace(/["“”]/g, "")
+      .trim()
+      .slice(0, 200);
     throw new PaperReadError(
-      `A plan cannot be started from this document. ${unusable.slice(0, 300)} Upload a research article, a study protocol or another account of a study.`,
+      `A plan cannot be started from this document.${said ? ` The AI describes it as: “${said}”` : ""} Upload a research article, a study protocol or another account of a study.`,
     );
   }
   ({ plan, imported } = applyImportAnswers(plan, frame, first.text, imported));
@@ -156,7 +176,7 @@ export async function readPaper(askOnce: Ask, base: PlanData, options: ReadOptio
   signal.addEventListener("abort", stopSide, { once: true });
   if (signal.aborted) stopSide();
   const calcReply: Promise<Reply | null> = request
-    ? ask(calcPrompt(framed, request, settled), CALC_TOKENS, side.signal).catch(() => null)
+    ? ask(calcPrompt(framed, request, settled), CALC_TOKENS, side.signal, "calculator").catch(() => null)
     : Promise.resolve(null);
 
   let incomplete = false;
@@ -178,7 +198,7 @@ export async function readPaper(askOnce: Ask, base: PlanData, options: ReadOptio
       const had = answerCount(imported);
       let reply: Reply;
       try {
-        reply = await ask(answersPrompt(plan, questions, settled), ANSWERS_TOKENS, signal);
+        reply = await ask(answersPrompt(plan, questions, settled), ANSWERS_TOKENS, signal, "answers");
       } catch (err) {
         // With the first round's answers in hand, a second round that fails
         // costs only what it would have added.
@@ -222,7 +242,7 @@ export async function readPaper(askOnce: Ask, base: PlanData, options: ReadOptio
         calc = calcFrom(
           plan,
           again,
-          await ask(calcPrompt(plan, again, settled), CALC_TOKENS, signal).catch(() => null),
+          await ask(calcPrompt(plan, again, settled), CALC_TOKENS, signal, "calculator").catch(() => null),
         );
       }
     }

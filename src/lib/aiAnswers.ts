@@ -69,24 +69,98 @@ export interface AnswerBlock {
   text: string;
 }
 
+/** The longest opening tag read, and the most of a block's text kept, in characters. */
+const MAX_TAG_CHARS = 2000;
+const MAX_BLOCK_CHARS = 20_000;
+
+/** Where the opening tag that starts before `from` ends: its first ">" outside quotation marks, or -1. */
+function endOfTag(text: string, from: number): number {
+  const limit = Math.min(text.length, from + MAX_TAG_CHARS);
+  let quote = "";
+  for (let i = from; i < limit; i++) {
+    const c = text[i];
+    if (quote) {
+      if (c === quote) quote = "";
+    } else if (c === '"' || c === "'") {
+      quote = c;
+    } else if (c === ">") {
+      return i;
+    }
+  }
+  return -1;
+}
+
+const isNameChar = (c: string) => (c >= "a" && c <= "z") || (c >= "A" && c <= "Z") || c === "_" || c === "-";
+const isSpace = (c: string) => c === " " || c === "\n" || c === "\t" || c === "\r" || c === "\f" || c === "\v";
+
+/** The `name="value"` pairs of an opening tag, by lower-case name. */
+function readAttrs(tag: string): Record<string, string> {
+  const attrs: Record<string, string> = {};
+  const n = tag.length;
+  let i = 0;
+  while (i < n) {
+    if (!isNameChar(tag[i])) {
+      i++;
+      continue;
+    }
+    const start = i;
+    while (i < n && isNameChar(tag[i])) i++;
+    const name = tag.slice(start, i);
+    let j = i;
+    while (j < n && isSpace(tag[j])) j++;
+    if (tag[j] !== "=") continue;
+    j++;
+    while (j < n && isSpace(tag[j])) j++;
+    const quote = tag[j];
+    if (quote !== '"' && quote !== "'") continue;
+    const close = tag.indexOf(quote, j + 1);
+    if (close < 0) break;
+    attrs[name.toLowerCase()] = unescapeXml(tag.slice(j + 1, close).trim());
+    i = close + 1;
+  }
+  return attrs;
+}
+
 /**
  * Pull `<answer key="…" other="…">…</answer>` blocks out of a reply, with
  * their attributes. A quoted attribute may contain a ">". A block that was
  * never closed ends where the next one begins, so that it cannot swallow its
  * neighbours; one cut off at the end of the reply is left out.
+ *
+ * The reply is read in a single pass, by hand. It can run to hundreds of
+ * thousands of characters and is not always well formed, and a pattern that
+ * has to back out of a long run of spaces or quotation marks would hold the
+ * server up for everyone while it did.
  */
 export function parseAnswerBlocks(text: string): AnswerBlock[] {
   const out: AnswerBlock[] = [];
-  const re = /<answer\s+((?:[^>"']|"[^"]*"|'[^']*')*)>([\s\S]*?)(?:<\/answer>|(?=<answer\s))/g;
-  let m: RegExpExecArray | null;
-  while ((m = re.exec(text)) !== null) {
-    const attrs: Record<string, string> = {};
-    const attr = /([a-zA-Z_-]+)\s*=\s*(?:"([^"]*)"|'([^']*)')/g;
-    let a: RegExpExecArray | null;
-    while ((a = attr.exec(m[1])) !== null) {
-      attrs[a[1].toLowerCase()] = unescapeXml((a[2] ?? a[3] ?? "").trim());
+  const opening = /<answer\s/g;
+  const CLOSE = "</answer>";
+  // The next closing tag at or after the place last looked from; -1 once there are none left.
+  let close = -2;
+  let at = 0;
+  for (;;) {
+    opening.lastIndex = at;
+    const start = opening.exec(text)?.index ?? -1;
+    if (start < 0) break;
+    const tagEnd = endOfTag(text, start + 7);
+    if (tagEnd < 0) {
+      at = start + 7;
+      continue;
     }
-    if (attrs.key) out.push({ key: attrs.key, attrs, text: unescapeXml(m[2].trim()) });
+    opening.lastIndex = tagEnd + 1;
+    const next = opening.exec(text)?.index ?? -1;
+    if (close !== -1 && close <= tagEnd) close = text.indexOf(CLOSE, tagEnd + 1);
+    const closed = close !== -1 && (next < 0 || close < next);
+    // Cut off at the end of the reply: nothing after it says where it would have ended.
+    if (!closed && next < 0) break;
+    const end = closed ? close : next;
+    const attrs = readAttrs(text.slice(start + 7, tagEnd));
+    if (attrs.key) {
+      const body = text.slice(tagEnd + 1, Math.min(end, tagEnd + 1 + MAX_BLOCK_CHARS));
+      out.push({ key: attrs.key, attrs, text: unescapeXml(body.trim()) });
+    }
+    at = closed ? close + CLOSE.length : next;
   }
   return out;
 }
@@ -107,19 +181,46 @@ export function unescapeXml(s: string): string {
  * the longest free-text answer kept, in characters.
  */
 export function coerce(field: FieldDef, draft: string, limit?: number): FieldValue | null {
-  const text = draft.replace(/^["'`]+|["'`]+$/g, "").trim();
+  const text = unwrap(draft);
   if (!text) return null;
 
   if (field.type === "select") {
-    return pickOptions(field.options ?? [], text)[0] ?? null;
+    return pickOptions(field.options ?? [], optionText(field, text))[0] ?? null;
   }
 
   if (field.type === "multiselect") {
-    const picked = pickOptions(field.options ?? [], text);
+    const picked = pickOptions(field.options ?? [], optionText(field, text));
     return picked.length ? picked : null;
   }
 
   return clip(text, limit ?? (field.type === "textarea" ? 2000 : 400));
+}
+
+/**
+ * A draft without the quotation marks and the space a model sometimes wraps
+ * an answer in. (Done by hand: a pattern anchored at the end of the text takes
+ * time that grows with the square of a long run of such characters inside it.)
+ */
+export function unwrap(draft: string): string {
+  const wrapping = (c: string) => c === '"' || c === "'" || c === "`" || isSpace(c) || c === "\u00a0";
+  let a = 0;
+  let b = draft.length;
+  while (a < b && wrapping(draft[a])) a++;
+  while (b > a && wrapping(draft[b - 1])) b--;
+  return draft.slice(a, b).trim();
+}
+
+/**
+ * An answer that names options, ready for matching: no longer than every
+ * option together could make it, and with each run of space reduced to one
+ * space or one line break.
+ */
+function optionText(field: FieldDef, text: string): string {
+  const room = 2 * (field.options ?? []).reduce((n, o) => n + o.length + 3, 200);
+  return text
+    .slice(0, room)
+    .replace(/[^\S\n]+/g, " ")
+    .replace(/ ?\n[ \n]*/g, "\n");
 }
 
 /**

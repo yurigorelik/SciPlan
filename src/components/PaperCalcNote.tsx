@@ -10,6 +10,7 @@ import type { PaperCalcItem } from "@/lib/steps";
 export default function PaperCalcNote({
   items,
   source,
+  paperTarget,
   readOnly,
   onDismiss,
 }: {
@@ -17,6 +18,8 @@ export default function PaperCalcNote({
   items: PaperCalcItem[];
   /** The paper, as a short citation. */
   source?: string;
+  /** The plan's final target sample size is still the one the paper gives. */
+  paperTarget?: boolean;
   readOnly: boolean;
   onDismiss: () => void;
 }) {
@@ -44,6 +47,13 @@ export default function PaperCalcNote({
           </li>
         ))}
       </ul>
+      {paperTarget && (
+        <p className="mt-3 max-w-3xl text-sm leading-relaxed text-slate-700">
+          The final target sample size further down is the paper&rsquo;s too. It can differ from what the
+          calculator gives for the same numbers, because papers use other formulas and allow for dropout in
+          other ways. Once the numbers are yours, replace it with the calculator&rsquo;s result.
+        </p>
+      )}
       {!readOnly && (
         <button onClick={onDismiss} className="btn btn-quiet btn-xs -ml-2 mt-2">
           These are right for my study

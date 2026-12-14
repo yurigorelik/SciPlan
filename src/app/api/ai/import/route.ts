@@ -7,7 +7,7 @@ import { describeAiError } from "@/lib/aiJobs";
 import { textOf } from "@/lib/aiAnswers";
 import { aiImports, paperReadings, tooManyRequests } from "@/lib/limits";
 import { MAX_PDF_BYTES, type ImportMode, importBase, looksLikePdf, paperQuestions } from "@/lib/paperImport";
-import { type Ask, type Reply, PaperReadError, readPaper } from "@/lib/paperReader";
+import { type Ask, type Asked, type Reply, PaperReadError, readPaper } from "@/lib/paperReader";
 import type { Refusal } from "@/lib/readingGate";
 import { asPlanData, emptyPlan, type PlanData } from "@/lib/steps";
 
@@ -45,21 +45,62 @@ export async function POST(req: NextRequest) {
   }
   const userId = session.user.id;
 
+  // The database has the last word on a restricted account; if it cannot be
+  // asked, what the session recorded at sign-in stands.
   const dbUser = await prisma.user.findUnique({ where: { id: userId } }).catch(() => null);
-  if (dbUser?.blocked) {
+  if (dbUser ? dbUser.blocked : session.user.blocked) {
     return NextResponse.json(
       { error: "Your account is restricted to viewing existing plans." },
       { status: 403 },
     );
   }
 
-  // Refuse an oversized upload before reading it, where the browser says how big it is.
+  const client = getAnthropic();
+  if (!client) {
+    return NextResponse.json(
+      { error: "Reading papers is not configured (missing ANTHROPIC_API_KEY)." },
+      { status: 503 },
+    );
+  }
+
+  // Everything that can turn the request down without the upload is checked
+  // before the upload is read: its size, where the browser gives it…
   const declared = Number(req.headers.get("content-length") ?? 0);
   if (declared > MAX_PDF_BYTES + MAX_PLAN_CHARS * 4) return tooLarge();
-  // Likewise one there is no room for just now, before it is taken into memory.
-  const full = paperReadings.refusal(userId, Math.min(declared || 0, MAX_PDF_BYTES));
-  if (full) return noRoom(full);
+  // …whether this person has read their fill of papers for now…
+  const limited = aiImports.check(userId);
+  if (!limited.ok) return tooManyRequests("papers read", limited);
+  // …and whether there is room for another document. The room is taken here,
+  // at the size the browser gives (the largest allowed, if it gives none), so
+  // that uploads arriving together cannot all be read into memory first. It is
+  // given back however the request ends.
+  const reading = paperReadings.enter(userId, declared > 0 ? Math.min(declared, MAX_PDF_BYTES) : MAX_PDF_BYTES);
+  if ("refused" in reading) return noRoom(reading.refused);
+  let prepared: Prepared | Response;
+  try {
+    prepared = await prepare(req, userId);
+  } catch (err) {
+    reading.leave();
+    throw err;
+  }
+  if (prepared instanceof Response) {
+    reading.leave();
+    return prepared;
+  }
+  // From here the reading itself gives the room back, when it ends.
+  return respond(req, client, prepared, reading.leave);
+}
 
+/** What a reading needs, once the upload has been checked. */
+interface Prepared {
+  /** The document, as it is sent to the AI. */
+  pdf: string;
+  /** The plan the import starts from. */
+  base: PlanData;
+}
+
+/** Read and check the upload: what the reading needs, or the response that turns the request down. */
+async function prepare(req: NextRequest, userId: string): Promise<Prepared | Response> {
   let form: FormData;
   try {
     form = await req.formData();
@@ -94,16 +135,16 @@ export async function POST(req: NextRequest) {
   }
   const mode: ImportMode = form.get("mode") === "replace" ? "replace" : "blank";
 
-  const client = getAnthropic();
-  if (!client) {
-    return NextResponse.json(
-      { error: "Reading papers is not configured (missing ANTHROPIC_API_KEY)." },
-      { status: 503 },
-    );
+  // A plan that is not shaped like one makes the questions impossible to work out.
+  let base: PlanData;
+  let open: number;
+  try {
+    base = importBase(plan, mode);
+    open = paperQuestions(base).length;
+  } catch {
+    return NextResponse.json({ error: "Invalid plan." }, { status: 400 });
   }
-
-  const base = importBase(plan, mode);
-  if (!paperQuestions(base).length) {
+  if (!open) {
     return NextResponse.json(
       { error: "Every question a paper could answer already has an answer in this plan. Choose to replace your answers if you want to start again from the paper." },
       { status: 400 },
@@ -111,16 +152,15 @@ export async function POST(req: NextRequest) {
   }
 
   // Counted only now that the request is about to reach the AI.
-  const reading = paperReadings.enter(userId, bytes.length);
-  if ("refused" in reading) return noRoom(reading.refused);
   const allowed = aiImports.take(userId);
-  if (!allowed.ok) {
-    reading.leave();
-    return tooManyRequests("papers read", allowed);
-  }
+  if (!allowed.ok) return tooManyRequests("papers read", allowed);
 
-  const pdf = bytes.toString("base64");
-  const ask: Ask = (prompt, maxTokens, signal) => askAboutDocument(client, pdf, prompt, maxTokens, signal);
+  return { pdf: bytes.toString("base64"), base };
+}
+
+/** Read the document, sending word of how it goes as a stream of JSON lines. */
+function respond(req: NextRequest, client: Anthropic, { pdf, base }: Prepared, leave: () => void): Response {
+  const ask: Ask = (prompt, maxTokens, signal, what) => askAboutDocument(client, pdf, prompt, maxTokens, signal, what);
   const encoder = new TextEncoder();
   // Reading stops when the student cancels or leaves the page, or time runs out.
   const abort = new AbortController();
@@ -153,18 +193,21 @@ export async function POST(req: NextRequest) {
         send({ type: "result", ...result });
       } catch (err) {
         if (timedOut) {
+          console.error("[import] stopped at the time limit");
           send({
             type: "error",
             error:
               "Reading this document took too long, so it was stopped. Try again; if it happens again, upload only the pages that describe the methods and results.",
           });
         } else if (!abort.signal.aborted) {
+          // Failed requests have been logged where they failed; this is anything else.
+          if (!(err instanceof PaperReadError) && !(err instanceof Anthropic.APIError)) console.error("[import]", err);
           send({ type: "error", error: describeImportError(err) });
         }
       } finally {
         clearTimeout(deadline);
         clearInterval(keepAlive);
-        reading.leave();
+        leave();
         if (open) {
           open = false;
           try {
@@ -221,30 +264,48 @@ async function askAboutDocument(
   prompt: string,
   maxTokens: number,
   signal: AbortSignal,
+  what: Asked,
 ): Promise<Reply> {
-  const stream = client.messages.stream(
-    {
-      model: MODEL,
-      max_tokens: maxTokens,
-      thinking: { type: "adaptive" },
-      system: IMPORT_SYSTEM_PROMPT,
-      messages: [
-        {
-          role: "user",
-          content: [
-            {
-              type: "document",
-              source: { type: "base64", media_type: "application/pdf", data: pdf },
-              cache_control: { type: "ephemeral" },
-            },
-            { type: "text", text: prompt },
-          ],
-        },
-      ],
-    },
-    { timeout: READ_TIMEOUT_MS, signal },
+  const started = Date.now();
+  const seconds = () => ((Date.now() - started) / 1000).toFixed(1);
+  let msg: Anthropic.Message;
+  try {
+    const stream = client.messages.stream(
+      {
+        model: MODEL,
+        max_tokens: maxTokens,
+        thinking: { type: "adaptive" },
+        system: IMPORT_SYSTEM_PROMPT,
+        messages: [
+          {
+            role: "user",
+            content: [
+              {
+                type: "document",
+                source: { type: "base64", media_type: "application/pdf", data: pdf },
+                cache_control: { type: "ephemeral" },
+              },
+              { type: "text", text: prompt },
+            ],
+          },
+        ],
+      },
+      { timeout: READ_TIMEOUT_MS, signal },
+    );
+    msg = await unlessStopped(stream.finalMessage(), signal);
+  } catch (err) {
+    // A request stopped on purpose is not a failure. The others are recorded
+    // here, because not every one ends the reading: the calculator's is given
+    // up quietly, and one that is made again may succeed.
+    if (!signal.aborted) console.error(`[import] ${what} failed after ${seconds()} s: ${brief(err)}`);
+    throw err;
+  }
+  // What each request cost, and whether it read the document from the cache:
+  // a request that did not pays for the whole document again.
+  const u = msg.usage;
+  console.info(
+    `[import] ${what}: ${u.input_tokens} tokens in, ${u.cache_read_input_tokens ?? 0} read from the cache, ${u.cache_creation_input_tokens ?? 0} written to it, ${u.output_tokens} out, ${msg.stop_reason}, ${seconds()} s`,
   );
-  const msg = await stream.finalMessage();
   if (msg.stop_reason === "refusal") {
     throw new PaperReadError(
       "The AI declined to read this document. Start the plan by hand, or try a different paper.",
@@ -256,17 +317,53 @@ async function askAboutDocument(
 }
 
 /**
- * Whether a request that failed is worth making once more. Not when the fault
- * lies with the request itself (a PDF that cannot be opened, a document that
- * is too long) or with the site's key or its limits: the answer would be the
- * same. What is left are failures of the service, above all the ones that come
- * after a reply has begun, which nothing else retries.
+ * The outcome of a request, or a rejection the moment the reading is stopped.
+ * The SDK does not notice a stop while it waits between its own tries, which
+ * can be most of a minute: the reading must not be held up, with the document
+ * in memory and the person's place taken, until it does.
+ */
+function unlessStopped<T>(request: Promise<T>, signal: AbortSignal): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const stop = () => reject(new Anthropic.APIUserAbortError());
+    signal.addEventListener("abort", stop, { once: true });
+    if (signal.aborted) stop();
+    const done = () => signal.removeEventListener("abort", stop);
+    request.then(
+      (value) => {
+        done();
+        resolve(value);
+      },
+      (err) => {
+        done();
+        reject(err);
+      },
+    );
+  });
+}
+
+/** A failure in a line for the log: what kind, and the service's reference for it. No part of the document. */
+function brief(err: unknown): string {
+  if (err instanceof Anthropic.APIError) {
+    return [err.status ?? "no status", err.type, err.requestID, err.message.slice(0, 300)]
+      .filter((part) => part !== null && part !== undefined && part !== "")
+      .join(" · ");
+  }
+  return err instanceof Error ? `${err.name}: ${err.message.slice(0, 300)}` : String(err).slice(0, 300);
+}
+
+/**
+ * Whether a request that failed is worth making once more. Only when the
+ * failure came after the reply had begun, which nothing else retries. What
+ * fails before that has had further tries already, from the SDK (a busy or
+ * failing service, a connection that will not open), or would fail the same
+ * way again: a PDF that cannot be opened, a document that is too long, the
+ * site's key or its limits.
  */
 function worthRetrying(err: unknown): boolean {
+  // Not an error from the service: the reply broke off part-way.
   if (!(err instanceof Anthropic.APIError)) return true;
-  if (err instanceof Anthropic.APIConnectionTimeoutError) return false;
-  if (typeof err.status === "number") return err.status >= 500;
-  // No status: the connection failed, or the error arrived part-way through the reply.
+  if (typeof err.status === "number" || err instanceof Anthropic.APIConnectionError) return false;
+  // An error sent in the middle of a reply carries no status, only its type.
   return err.type === null || err.type === "overloaded_error" || err.type === "api_error";
 }
 
@@ -275,9 +372,12 @@ function describeImportError(err: unknown): string {
   if (err instanceof PaperReadError) return err.message;
   if (err instanceof Anthropic.APIError && !(err instanceof Anthropic.APIConnectionError)) {
     const status = err.status ?? 0;
+    // Only a request the service turned down for what was in it: a limit on
+    // the site's own use of the service "would exceed" something too.
     if (
       status === 413 ||
-      /too long|too many tokens|context window|maximum of \d+ pdf pages|too large|exceeds? the/i.test(err.message)
+      (status === 400 &&
+        /too long|too many tokens|context window|maximum of \d+ pdf pages|too large|exceeds? the/i.test(err.message))
     ) {
       return "That document is too long for the AI to read in one go. Upload the main article without its supplements, or only the pages that describe the methods.";
     }

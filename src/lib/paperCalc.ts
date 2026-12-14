@@ -10,7 +10,7 @@
 // what a researcher types, and one the calculator rejects is left out. The
 // sample size itself is always worked out by the calculator, never by the AI.
 
-import { clip, parseAnswerBlocks } from "./aiAnswers";
+import { clip, parseAnswerBlocks, unwrap } from "./aiAnswers";
 import { calcContextFor, initialCalcState } from "./planCalc";
 import { type PaperCalcItem, type PaperCalcNote, type PlanData, isStepSkipped } from "./steps";
 import {
@@ -214,7 +214,7 @@ function settingQuestions(
         { value: "no", label: "each comparison is tested at the full level" },
         { value: "yes", label: "the level is divided between the comparisons (Bonferroni)" },
       ],
-      help: `Only with three or more groups, each ${names.idx} group being compared with the ${names.ref} group.`,
+      help: `Only with three or more groups, each ${names.idx} group being compared with the ${names.ref} group. If the significance level you give is one the document has already divided between its comparisons, answer no: it must not be divided twice.`,
     });
   }
   if (spec.cluster && state.common.cluster === "yes") {
@@ -271,18 +271,22 @@ function tidy(x: number): string {
   return String(Number(x.toPrecision(12)));
 }
 
-/** One typed number, allowing a unit after it ("5 mmHg", "30%") but not a second number ("30 to 40"). */
+/** The longest answer that can be a value: a number, a ratio, a short list, the name of an option. */
+const MAX_VALUE_CHARS = 200;
+
+/**
+ * One typed number, allowing a unit after it ("5 mmHg", "30%") but not a
+ * second number ("30 to 40", "30, 20": two figures, not thirty point two).
+ */
 function readNumber(text: string): number {
-  const direct = parseNumber(text);
-  if (Number.isFinite(direct)) return direct;
-  const m = /^(-?\d[\d.,]*?)[\s]*([^\d\s][^\d]*)$/.exec(text);
+  const m = /^(-?(?:\d[\d.,]*|\.\d+)(?:e-?\d+)?)\s*(?:[^\d\s.,][^\d]*)?$/i.exec(text);
   return m ? parseNumber(m[1]) : NaN;
 }
 
 /** An answer as the calculator would hold it, or null if it is not a value for this input. */
 function cleanValue(q: CalcQuestion, raw: string): string | null {
-  const text = raw.replace(/^["'`\s]+|["'`\s]+$/g, "");
-  if (!text) return null;
+  const text = unwrap(raw);
+  if (!text || text.length > MAX_VALUE_CHARS) return null;
 
   if (q.type === "select") {
     const t = text.toLowerCase();
@@ -291,7 +295,14 @@ function cleanValue(q: CalcQuestion, raw: string): string | null {
       options.find((o) => o.value.toLowerCase() === t) ??
       options.find((o) => o.label.toLowerCase() === t) ??
       options.find((o) => t.startsWith(`${o.value.toLowerCase()} `));
-    return hit ? hit.value : null;
+    if (hit) return hit.value;
+    // "One-sided", "two-tailed": the usual words for the two ways a level is stated.
+    if (q.key === "sides") {
+      const one = /\b(?:one|1)[\s-]?(?:sided|tailed)\b/.test(t);
+      const two = /\b(?:two|2)[\s-]?(?:sided|tailed)\b/.test(t);
+      if (one !== two) return one ? "1" : "2";
+    }
+    return null;
   }
 
   if (q.type === "ratio") {
@@ -314,8 +325,15 @@ function cleanValue(q: CalcQuestion, raw: string): string | null {
   if (!Number.isFinite(x)) return null;
   // "5%" for a significance level and "0.9" for a power are the same numbers
   // written the other way round; nothing else they could mean is a valid value.
-  if (q.key === "alpha" && /%$/.test(text)) x /= 100;
-  if ((q.key === "power" || q.key === "conf") && x > 0 && x < 1) x *= 100;
+  if (q.key === "alpha" && /%/.test(text)) x /= 100;
+  const scaled = q.key === "power" || q.key === "conf";
+  if (scaled && x > 0 && x < 1) x *= 100;
+  // A margin is a size, whichever sign the document writes it with.
+  if (q.key === "margin" && x < 0) x = -x;
+  // Any other percentage below 1 is believed only with its sign: a bare 0.3
+  // may be 0.3%, or a proportion of 0.3 — thirty per cent. It is left out
+  // rather than guessed at.
+  if (q.type === "percent" && !scaled && x > 0 && x < 1 && !/%|per\s?cent/i.test(text)) return null;
   return tidy(x);
 }
 
@@ -360,10 +378,34 @@ export function readCalcAnswers(
     if (!q) continue;
     const value = cleanValue(q, block.text);
     const from = clip((block.attrs.from ?? "").replace(/\s+/g, " ").trim(), 220);
-    // Whatever is taken from the document has to come with the place it was
-    // found. A choice of form is not taken from it: it follows from the number.
-    if (value === null || (!from && !choosers.has(q.key))) continue;
+    // A number taken from the document has to come with the place it was
+    // found. A choice between options is not a number: it says how the numbers
+    // beside it are meant, and they would be misread without it.
+    if (value === null || (!from && q.type !== "select")) continue;
     given.set(q.key, { q, value, from });
+  }
+
+  // A significance level and whether it is one- or two-sided are one
+  // statement. Where the comparison is tested in one direction the calculator
+  // halves a level it takes for two-sided, so a level that comes without its
+  // sidedness is left to the student rather than guessed at.
+  if (byId.has("calc.sides")) {
+    const oneDirection = request.state.hypothesis !== "superiority" || request.state.method === "oneProportion";
+    if (!given.has("alpha") || (oneDirection && !given.has("sides"))) {
+      if (oneDirection) given.delete("alpha");
+      given.delete("sides");
+    }
+  }
+  // Likewise the direction that counts as worse: it only matters when the two
+  // groups are expected to differ, and then the expected percentage cannot be
+  // placed without it.
+  if (
+    byId.has("calc.outcomeIs") &&
+    !given.has("outcomeIs") &&
+    given.has("pIdx") &&
+    given.get("pIdx")!.value !== given.get("pRef")?.value
+  ) {
+    given.delete("pIdx");
   }
   if (!given.size) return null;
 
@@ -451,24 +493,49 @@ export function readCalcAnswers(
 
 // ───────────────────────── what is still as the paper gave it ─────────────────────────
 
+/** A stored value as text. What is stored is not always what the calculator wrote. */
+const held = (v: unknown) => (typeof v === "string" || typeof v === "number" ? String(v).trim() : "");
+
 /** The value the calculator now holds for something a paper supplied. */
 export function currentCalcValue(calc: CalcState, item: Pick<PaperCalcItem, "key" | "scope">): string {
-  if (item.scope === "input") return (calc.inputs[calc.method]?.[item.key] ?? "").trim();
-  if (item.key === "ratio") {
-    return `${(calc.common.ratioIdx ?? "").trim()}:${(calc.common.ratioRef ?? "").trim()}`;
-  }
-  return (calc.common[item.key] ?? "").trim();
+  if (item.scope === "input") return held(calc.inputs?.[calc.method]?.[item.key]);
+  if (item.key === "ratio") return `${held(calc.common?.ratioIdx)}:${held(calc.common?.ratioRef)}`;
+  return held(calc.common?.[item.key]);
+}
+
+/** The inputs and settings the calculator shows for a calculation as it stands. */
+function inUse(calc: CalcState): Set<string> {
+  const spec = methodSpec(calc.method);
+  const values: Values = {};
+  for (const f of spec.fields) if (f.def !== undefined) values[f.key] = f.def;
+  for (const [key, value] of Object.entries(calc.inputs?.[calc.method] ?? {})) values[key] = held(value);
+  return new Set([
+    ...visibleCalcFields(spec, values, calc.hypothesis).map((f) => `input:${f.key}`),
+    ...settingQuestions(spec, calc, { idx: "", ref: "" }, false).map((q) => `setting:${q.key}`),
+  ]);
 }
 
 /**
  * The numbers from a paper that are still in the calculator as the paper gave
- * them. One the student has since changed is theirs, and is no longer listed.
+ * them. One the student has since changed is theirs, and is no longer listed;
+ * nor is one for an input the calculation no longer has, since the student
+ * chose another way to describe the effect.
  */
 export function stillFromPaper(calc: CalcState | null, note: PaperCalcNote | undefined): PaperCalcItem[] {
   if (!calc || !note || !Array.isArray(note.items) || calc.method !== note.method) return [];
+  let shown: Set<string>;
+  try {
+    shown = inUse(calc);
+  } catch {
+    return [];
+  }
   return note.items.filter(
     (item) =>
-      item && typeof item.key === "string" && typeof item.value === "string" && currentCalcValue(calc, item) === item.value,
+      item &&
+      typeof item.key === "string" &&
+      typeof item.value === "string" &&
+      shown.has(`${item.scope === "setting" ? "setting" : "input"}:${item.key}`) &&
+      currentCalcValue(calc, item) === item.value,
   );
 }
 

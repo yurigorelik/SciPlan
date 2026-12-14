@@ -889,6 +889,11 @@ export default function Wizard({
                     <PaperCalcNote
                       items={calcFromPaper}
                       source={data.paperSource}
+                      paperTarget={
+                        data.paperMarks?.["sampleSize:targetN"] === "paper" &&
+                        hasValue(data.answers.sampleSize?.targetN) &&
+                        !isFieldRemoved(data, "sampleSize", "targetN")
+                      }
                       readOnly={readOnly}
                       onDismiss={dismissCalcNote}
                     />
