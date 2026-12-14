@@ -231,6 +231,33 @@ test("questions that only appear once the answers are in are asked in a second r
   assert.equal(ai.calls.length, 4);
 });
 
+test("a pilot that turns out to be randomized is asked how its allocation is concealed", async () => {
+  const frame = FRAME_TRIAL.replace("Randomized controlled trial — parallel groups", "Pilot / feasibility study");
+  const reading = (randomization: string) => {
+    const ai = fakeAi({
+      frame: () => frame,
+      answers: (call) => answerAll(call.prompt, { "design.randomization": randomization }),
+    });
+    return readPaper(ai.ask, emptyPlan(), { signal: never() }).then((result) => ({ ai, result }));
+  };
+
+  const randomized = await reading("Block randomization (permuted blocks)");
+  const rounds = randomized.ai.of("answers");
+  assert.equal(rounds.length, 2);
+  assert.ok(rounds[0].keys.includes("design.randomization"));
+  assert.ok(!rounds[0].keys.includes("design.concealment"));
+  assert.deepEqual(rounds[1].keys, ["design.concealment"]);
+  assert.equal(randomized.result.answers.design.concealment.basis, "paper");
+  assert.equal(randomized.result.incomplete, false);
+
+  // A pilot of a single group has no allocation to conceal.
+  const single = await reading("Not randomized (single group)");
+  assert.equal(single.ai.of("answers").length, 1);
+  assert.ok(!single.ai.calls.some((c) => c.keys.includes("design.concealment")));
+  assert.equal(single.result.answers.design.concealment, undefined);
+  assert.equal(single.result.incomplete, false);
+});
+
 test("a reply that is cut short is continued once, and reported if it is cut short again", async () => {
   // (A link has to be a real address to be kept, so the made-up reply gives one.)
   const link = { "literature.links": "https://doi.org/10.1136/bmj.n1234" };

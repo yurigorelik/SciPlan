@@ -165,6 +165,59 @@ test("questions follow the study design", () => {
   assert.ok(!findField(rct, "design", "randomization")!.options!.includes("Not randomized (single group)"));
 });
 
+test("a pilot study is randomized when the plan says how, and only then", () => {
+  const PILOT = "Pilot / feasibility study";
+  const pilot = (randomization?: string) =>
+    study(PILOT, "Binary", randomization === undefined ? {} : { design: { randomization } });
+  const randomizedPilot = pilot("Block randomization (permuted blocks)");
+  const singleGroup = pilot("Not randomized (single group)");
+  const undecided = pilot("Not yet decided");
+  const unanswered = pilot();
+
+  assert.equal(planContext(randomizedPilot).randomized, true);
+  assert.equal(planContext(pilot("Minimization")).randomized, true);
+  assert.equal(planContext(singleGroup).randomized, false);
+  assert.equal(planContext(undecided).randomized, null);
+  assert.equal(planContext(unanswered).randomized, null);
+  // An answer the student has taken out of the plan says nothing.
+  assert.equal(planContext({ ...randomizedPilot, removed: { design: ["randomization"] } }).randomized, null);
+
+  // A randomized pilot is asked how its allocation is concealed, and its
+  // baseline factors and adjustment are worded for randomization.
+  assert.ok(keys(randomizedPilot, "design").includes("concealment"));
+  assert.equal(
+    findField(randomizedPilot, "definitions", "confounders")!.label,
+    "Baseline factors to stratify randomization by or adjust for",
+  );
+  assert.equal(findField(randomizedPilot, "analysis", "adjustment")!.label, "Covariate adjustment");
+  for (const other of [singleGroup, undecided, unanswered]) {
+    assert.ok(keys(other, "design").includes("randomization"));
+    assert.ok(!keys(other, "design").includes("concealment"));
+    assert.equal(findField(other, "definitions", "confounders")!.label, "Main confounders to account for");
+    assert.equal(findField(other, "analysis", "adjustment")!.label, "Confounder handling");
+  }
+
+  // The AI is told what the plan says, and not more.
+  const designLine = (data: PlanData) => buildPlanText(data).split("\n").find((l) => l.startsWith("Study design:"));
+  assert.equal(designLine(randomizedPilot), `Study design: ${PILOT} (randomized).`);
+  assert.equal(designLine(singleGroup), `Study design: ${PILOT} (non-randomized intervention study).`);
+  for (const open of [undecided, unanswered]) {
+    assert.equal(
+      designLine(open),
+      `Study design: ${PILOT} (intervention study; whether participants will be randomized is not decided yet).`,
+    );
+  }
+
+  // Other designs are randomized or not by design, whatever the answer says.
+  assert.equal(planContext(study(RCT, "Binary", { design: { randomization: "Not yet decided" } })).randomized, true);
+  const nonRandomized = study("Non-randomized controlled study (with a comparison group)", "Binary");
+  assert.equal(planContext(nonRandomized).randomized, false);
+  assert.equal(designLine(nonRandomized), "Study design: Non-randomized controlled study (with a comparison group) (non-randomized intervention study).");
+  assert.equal(designLine(study("Cohort study — prospective", "Binary")), "Study design: Cohort study — prospective (no intervention assigned by the investigators).");
+  assert.equal(planContext(emptyPlan()).randomized, null);
+  assert.ok(!keys(emptyPlan(), "design").includes("concealment"));
+});
+
 test("questions follow the type of research question", () => {
   const q = (questionType: string) => plan({ question: { questionType } });
   const labels = (data: PlanData) => Object.fromEntries(visibleFields(data, STEPS[0]).map((f) => [f.key, f.label]));

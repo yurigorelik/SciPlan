@@ -30,6 +30,13 @@ export type QuestionKind =
 export interface PlanContext {
   design: DesignInfo | null;
   family: DesignFamily | null;
+  /**
+   * Whether participants are allocated at random. The design decides, except
+   * for a pilot or feasibility study, which may be randomized or not: its
+   * randomization answer decides. Null until the plan says, which is the case
+   * for a pilot not yet decided or a plan with no design yet.
+   */
+  randomized: boolean | null;
   question: QuestionKind | null;
   /** Primary outcome type as chosen ("Binary", "Continuous", …), or "". */
   outcomeType: string;
@@ -76,7 +83,22 @@ const is = (c: PlanContext, ...families: DesignFamily[]) =>
 const unknown = (c: PlanContext) => c.design === null;
 /** The investigators give an intervention. */
 const interventional = (c: PlanContext) => !!c.design?.interventional;
-const randomized = (c: PlanContext) => !!c.design?.randomized;
+/** Participants are allocated at random (a pilot only once the plan says so). */
+const randomized = (c: PlanContext) => c.randomized === true;
+
+/**
+ * The ways of allocating at random that the wizard offers. Minimization is one
+ * of them: a trial allocated by it is reported as randomized, and its
+ * allocation has to be concealed all the same.
+ */
+const RANDOMIZATION_METHODS = [
+  "Simple randomization",
+  "Block randomization (permuted blocks)",
+  "Stratified block randomization",
+  "Minimization",
+];
+/** A pilot's answer that it gives the intervention to everyone. */
+const NOT_RANDOMIZED = "Not randomized (single group)";
 /** Numbers are collected and analyzed (everything except purely qualitative work). */
 const quantitative = (c: PlanContext) => !is(c, "qualitative");
 /** People are studied directly, rather than published studies. */
@@ -378,28 +400,12 @@ export const STEPS: StepDef[] = [
         key: "randomization",
         label: "Randomization method",
         type: "select",
-        options: [
-          "Simple randomization",
-          "Block randomization (permuted blocks)",
-          "Stratified block randomization",
-          "Minimization",
-          "Not yet decided",
-        ],
+        options: [...RANDOMIZATION_METHODS, "Not yet decided"],
         help: "Stratifying by one or two strong predictors of the outcome (and by site) keeps the groups balanced.",
+        // A pilot may be randomized or not, and this is where it says which.
         showIf: (c) => randomized(c) || is(c, "pilot"),
         adapt: (c) =>
-          is(c, "pilot")
-            ? {
-                options: [
-                  "Simple randomization",
-                  "Block randomization (permuted blocks)",
-                  "Stratified block randomization",
-                  "Minimization",
-                  "Not randomized (single group)",
-                  "Not yet decided",
-                ],
-              }
-            : null,
+          is(c, "pilot") ? { options: [...RANDOMIZATION_METHODS, NOT_RANDOMIZED, "Not yet decided"] } : null,
       },
       {
         key: "concealment",
@@ -1505,6 +1511,15 @@ function questionKind(answer: string): QuestionKind | null {
   return null;
 }
 
+/** Whether participants are allocated at random, as PlanContext.randomized describes. */
+function allocatedAtRandom(data: PlanData, design: DesignInfo | null): boolean | null {
+  if (!design) return null;
+  if (design.family !== "pilot") return design.randomized;
+  const answer = planAnswer(data, "design", "randomization");
+  if (RANDOMIZATION_METHODS.includes(answer)) return true;
+  return answer === NOT_RANDOMIZED ? false : null;
+}
+
 /** What the plan says so far about the kind of study being planned. */
 export function planContext(data: PlanData): PlanContext {
   const design = designInfo(planAnswer(data, "design", "design"));
@@ -1512,6 +1527,7 @@ export function planContext(data: PlanData): PlanContext {
   return {
     design,
     family: design?.family ?? null,
+    randomized: allocatedAtRandom(data, design),
     question: questionKind(planAnswer(data, "question", "questionType")),
     outcomeType: planAnswer(data, "definitions", "primaryOutcomeType"),
     exposureType: planAnswer(data, "definitions", "exposureType"),
