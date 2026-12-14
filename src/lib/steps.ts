@@ -1304,6 +1304,9 @@ export const REVIEW_STEP = {
 
 export type FieldValue = string | string[];
 
+/** Whether an answer read from an uploaded paper was stated there, or proposed because it was silent. */
+export type AnswerBasis = "paper" | "suggested";
+
 export type FinalizeStatus = "idle" | "processing" | "done" | "error";
 
 /**
@@ -1329,6 +1332,10 @@ export type PlanData = {
   skippedSteps?: string[];
   // stepId -> questions the student added themselves.
   customFields?: Record<string, CustomFieldDef[]>;
+  // A plan started from an uploaded paper: the paper, and the answers taken
+  // from it that the student has not yet checked ("<stepId>:<fieldKey>").
+  paperSource?: string;
+  paperMarks?: Record<string, AnswerBasis>;
   // The sample-size calculation and the feasibility check, as typed.
   calc?: CalcState;
   feasibility?: FeasibilityState;

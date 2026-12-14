@@ -72,6 +72,9 @@ export default async function Home() {
             <Link href="/plan" className="btn btn-primary">
               Start a new plan
             </Link>
+            <Link href="/plan#from-paper" className="btn btn-secondary">
+              Start from a paper (PDF)
+            </Link>
             <span className="font-mono text-[11px] uppercase tracking-label text-slate-500">
               {plans.length > 0
                 ? `${plans.length} plan${plans.length === 1 ? "" : "s"} in progress`

@@ -25,6 +25,8 @@ import type { CalcState, FeasibilityState } from "@/lib/stats";
 import { withArticle } from "@/lib/designs";
 import { protocolSectionTitles } from "@/lib/designPrompts";
 import { planFingerprint, protocolFingerprint } from "@/lib/planText";
+import type { AnswerBasis, ImportMode } from "@/lib/paperImport";
+import PaperImport, { type PaperImportNote, type PaperImportResult } from "./PaperImport";
 import SampleSizePlanner from "./SampleSizePlanner";
 import Markdown from "./Markdown";
 import { readPlan } from "@/lib/journey";
@@ -64,7 +66,16 @@ function serverFields(data: PlanData): Partial<PlanData> {
 const settled = (s?: FinalizeStatus) => s === "done" || s === "error";
 
 /** Marks a value the AI drafted and the student hasn't accepted yet. */
-type DraftMark = { previous: FieldValue | null };
+type DraftMark = {
+  previous: FieldValue | null;
+  /** For an answer read from an uploaded paper: stated there, or proposed because it was silent. */
+  basis?: AnswerBasis;
+};
+
+/** The plan as it was before a paper was read into it, so the import can be undone. */
+type ImportSnapshot = Pick<PlanData, "answers" | "title" | "paperSource" | "paperMarks"> & {
+  drafted: Record<string, DraftMark>;
+};
 
 export default function Wizard({
   initialData,
@@ -102,8 +113,19 @@ export default function Wizard({
   // AI drafting state, keyed "<stepId>:<fieldKey>" (or "<stepId>:*" for a
   // whole section).
   const [drafting, setDrafting] = useState<Set<string>>(new Set());
-  const [drafted, setDrafted] = useState<Record<string, DraftMark>>({});
+  // Answers taken from a paper stay marked, from one visit to the next, until checked.
+  const [drafted, setDrafted] = useState<Record<string, DraftMark>>(() =>
+    Object.fromEntries(
+      Object.entries(initialData?.paperMarks ?? {}).map(([token, basis]) => [
+        token,
+        { previous: null, basis },
+      ]),
+    ),
+  );
   const [draftError, setDraftError] = useState<string | null>(null);
+  // The last paper read into the plan, and the plan as it was before it.
+  const [importNote, setImportNote] = useState<PaperImportNote | null>(null);
+  const importSnapshot = useRef<ImportSnapshot | null>(null);
   // The stage's sketch can be folded away on a narrow screen; it stays that way from stage to stage.
   const [sketchOpen, setSketchOpen] = useState(true);
 
@@ -177,6 +199,14 @@ export default function Wizard({
       delete next[token];
       return next;
     });
+    if (latest.current.paperMarks?.[token]) {
+      setData((prev) => {
+        const paperMarks = { ...prev.paperMarks };
+        delete paperMarks[token];
+        return { ...prev, paperMarks };
+      });
+      setDirty(true);
+    }
   }
 
   function undoDraft(stepId: string, key: string) {
@@ -331,6 +361,67 @@ export default function Wizard({
     } finally {
       endDraft(token);
     }
+  }
+
+  // ── Starting from a paper ────────────────────────────────────────────────
+
+  function applyImport(result: PaperImportResult, mode: ImportMode, fileName: string) {
+    const before = latest.current;
+    importSnapshot.current = {
+      answers: before.answers,
+      title: before.title,
+      paperSource: before.paperSource,
+      paperMarks: before.paperMarks,
+      drafted,
+    };
+
+    const answers: PlanData["answers"] = mode === "replace" ? {} : { ...before.answers };
+    const marks: Record<string, DraftMark> = mode === "replace" ? {} : { ...drafted };
+    const paperMarks = mode === "replace" ? {} : { ...before.paperMarks };
+    const counts = { applied: 0, paper: 0, suggested: 0 };
+    for (const [stepId, byKey] of Object.entries(result.answers)) {
+      for (const [key, answer] of Object.entries(byKey)) {
+        // Anything answered while the paper was being read is the student's: keep it.
+        if (mode === "blank" && hasValue(before.answers[stepId]?.[key])) continue;
+        answers[stepId] = { ...answers[stepId], [key]: answer.value };
+        marks[`${stepId}:${key}`] = {
+          previous: before.answers[stepId]?.[key] ?? null,
+          basis: answer.basis,
+        };
+        paperMarks[`${stepId}:${key}`] = answer.basis;
+        counts.applied++;
+        counts[answer.basis]++;
+      }
+    }
+
+    const untitled = !before.title.trim() || before.title === emptyPlan().title;
+    setData((prev) => ({
+      ...prev,
+      answers,
+      paperMarks,
+      paperSource: result.source || fileName,
+      title: result.title && (untitled || mode === "replace") ? result.title : prev.title,
+    }));
+    setDrafted(marks);
+    setDirty(true);
+    setImportNote({ source: result.source, fileName, ...counts });
+    setCurrent(0);
+  }
+
+  function undoImport() {
+    const snapshot = importSnapshot.current;
+    if (!snapshot) return;
+    setData((prev) => ({
+      ...prev,
+      answers: snapshot.answers,
+      title: snapshot.title,
+      paperSource: snapshot.paperSource,
+      paperMarks: snapshot.paperMarks,
+    }));
+    setDrafted(snapshot.drafted);
+    setDirty(true);
+    importSnapshot.current = null;
+    setImportNote(null);
   }
 
   // ── Persistence ──────────────────────────────────────────────────────────
@@ -614,6 +705,20 @@ export default function Wizard({
         )}
       </div>
 
+      {!readOnly && (
+        <PaperImport
+          plan={withoutServerFields(data)}
+          answered={progress.filled}
+          note={importNote}
+          onImported={applyImport}
+          onUndo={undoImport}
+          onDismiss={() => {
+            importSnapshot.current = null;
+            setImportNote(null);
+          }}
+        />
+      )}
+
       {/* The route: each section is a stop, joined by the road travelled so far */}
       <JourneyRoute
         stops={stops}
@@ -782,6 +887,7 @@ export default function Wizard({
                         disabled={readOnly}
                         drafting={drafting.has(token)}
                         drafted={token in drafted}
+                        basis={drafted[token]?.basis}
                         onChange={(v) => editField(step!.id, f.key, v)}
                         onDraft={() => draftField(step!.id, f)}
                         onAccept={() => clearMark(token)}
@@ -868,6 +974,7 @@ function FieldRow({
   disabled,
   drafting,
   drafted,
+  basis,
   onChange,
   onDraft,
   onAccept,
@@ -880,6 +987,7 @@ function FieldRow({
   disabled: boolean;
   drafting: boolean;
   drafted: boolean;
+  basis?: AnswerBasis;
   onChange: (v: FieldValue) => void;
   onDraft: () => void;
   onAccept: () => void;
@@ -951,9 +1059,15 @@ function FieldRow({
 
       {drafted && !disabled && (
         <div className="mt-2 flex flex-wrap items-center gap-2">
-          <span className="chip border-citron-400 bg-citron-200 text-citron-900">
-            AI draft — check it
-          </span>
+          {basis === "suggested" ? (
+            <span className="chip border-slate-300 bg-white text-slate-700">
+              Not in the paper — suggested
+            </span>
+          ) : (
+            <span className="chip border-citron-400 bg-citron-200 text-citron-900">
+              {basis === "paper" ? "From the paper — check it" : "AI draft — check it"}
+            </span>
+          )}
           <button onClick={onAccept} className="btn btn-quiet btn-xs">
             Looks right
           </button>

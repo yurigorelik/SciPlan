@@ -53,6 +53,12 @@ export const aiProtocols = createRateLimiter("ai:protocol", [
   { limit: 60, windowMs: DAY },
 ]);
 
+/** Reading an uploaded paper to start a plan from it. Each one reads a whole document, twice. */
+export const aiImports = createRateLimiter("ai:import", [
+  { limit: 6, windowMs: 10 * MINUTE },
+  { limit: 30, windowMs: DAY },
+]);
+
 /**
  * The address a request came from, as reported by the proxy in front of the
  * app. Railway's edge sets `X-Real-IP`. Failing that, the last entry of

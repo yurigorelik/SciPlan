@@ -97,6 +97,29 @@ The seven sections are a starting point, not a fixed form:
   paragraph questions to any section; they are stored with the plan and sent to
   the AI like any other answer.
 
+### Starting from a paper
+
+A student planning a study like one they have read can upload the PDF of the
+article, preprint or protocol (up to 20 MB) from the top of a plan, or with
+**Start from a paper (PDF)** on the home page. The AI reads the document and
+answers every question that applies to its study, in two passes: first the
+answers that decide what else is asked (the kind of question, the design, the
+types of the outcome and exposure), then everything else under the wording for
+that design. The student then changes what their own study will do differently
+and generates the protocol as usual.
+
+- Every answer arrives as a draft, marked **From the paper** or **Not in the
+  paper — suggested**, until the student edits or accepts it. The marks are
+  saved with the plan.
+- On a plan that already has answers, the student chooses between keeping them
+  and filling only what is unanswered, or replacing them. The import can be
+  undone as a whole.
+- For dropdowns the model can only pick options the wizard offers, as with
+  *Draft with AI*. The sample-size calculator is not filled in: the paper's
+  reported numbers go into the notes of that section, and the calculation is
+  left to be run with the student's own assumptions.
+- The PDF is sent to the AI for reading and is not stored.
+
 ### Final AI review
 
 The student never chats with the AI. After completing the steps, they submit on
