@@ -8,6 +8,7 @@
 // server instance and start again when the server restarts.
 
 import { createRateLimiter, type RateDecision } from "./rateLimit";
+import { createReadingGate } from "./readingGate";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -52,6 +53,20 @@ export const aiProtocols = createRateLimiter("ai:protocol", [
   { limit: 20, windowMs: HOUR },
   { limit: 60, windowMs: DAY },
 ]);
+
+/** Reading an uploaded paper to start a plan from it. Each one puts a whole document to the AI three times or more. */
+export const aiImports = createRateLimiter("ai:import", [
+  { limit: 6, windowMs: 10 * MINUTE },
+  { limit: 30, windowMs: DAY },
+]);
+
+/**
+ * The papers being read at the same moment. A reading holds its PDF in memory
+ * several times over, so the documents under way are kept to what a small
+ * server can carry — two of the largest uploads, or dozens of ordinary
+ * articles — and one person to two readings at a time.
+ */
+export const paperReadings = createReadingGate("ai:import", 48 * 1024 * 1024, 2);
 
 /**
  * The address a request came from, as reported by the proxy in front of the

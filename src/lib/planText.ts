@@ -4,6 +4,7 @@
 
 import { sampleSizeLines } from "./planCalc";
 import {
+  type PlanContext,
   type PlanData,
   STEPS,
   isFieldRemoved,
@@ -11,6 +12,15 @@ import {
   planContext,
   visibleFields,
 } from "./steps";
+
+/** How participants come to be in each group, as the design line puts it. */
+function allocation(ctx: PlanContext): string {
+  if (ctx.randomized) return "randomized";
+  if (!ctx.design?.interventional) return "no intervention assigned by the investigators";
+  // Only a pilot or feasibility study leaves this open, until its randomization is decided.
+  if (ctx.randomized === null) return "intervention study; whether participants will be randomized is not decided yet";
+  return "non-randomized intervention study";
+}
 
 /**
  * Render the whole plan as readable text for the AI.
@@ -27,7 +37,7 @@ export function buildPlanText(data: PlanData): string {
 
   if (ctx.design) {
     lines.push(
-      `Study design: ${ctx.design.label} (${ctx.design.randomized ? "randomized" : ctx.design.interventional ? "non-randomized intervention study" : "no intervention assigned by the investigators"}).`,
+      `Study design: ${ctx.design.label} (${allocation(ctx)}).`,
       `Reporting guideline for this design: ${ctx.design.guideline}.`,
     );
   }

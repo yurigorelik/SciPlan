@@ -97,6 +97,67 @@ The seven sections are a starting point, not a fixed form:
   paragraph questions to any section; they are stored with the plan and sent to
   the AI like any other answer.
 
+### Starting from a paper
+
+A student planning a study like one they have read can upload the PDF of the
+article, preprint or protocol (up to 20 MB) from the top of a plan, or with
+**Start from a paper (PDF)** on the home page. The AI reads the document and
+answers the questions that apply to its study; the student then changes what
+their own study will do differently and generates the protocol as usual.
+
+A reading is three requests about the same document, which is cached after the
+first so that the later ones read it at a fraction of the cost:
+
+1. **Framing.** The answers that decide what else is asked and which
+   sample-size calculation fits (the kind of question, the design, the data
+   source, the unit of allocation, the types of the outcome and exposure),
+   with a citation, a working title, and the primary outcome and the two groups
+   compared, which the next two requests are held to.
+2. **The questions** that apply to that study, under the wording for its
+   design, and
+3. **the inputs of the sample-size calculator**, side by side with them.
+
+A request whose reply fails part-way through is made once more (one that fails
+before its reply begins has been retried by the SDK already). The questions are
+asked a second time if the reply was cut short or brought further questions
+into the plan, and the calculator's inputs again if the answers change which
+calculation fits. A reading normally takes a minute or two and is stopped after
+four and a half.
+
+- Every answer arrives as a draft, marked **From the paper** or **Not in the
+  paper — suggested**, until the student edits or accepts it. The marks are
+  saved with the plan, which goes on saying how many are still to check.
+- The sample-size calculator is set up with the numbers the paper gives: the
+  assumptions of its own calculation or, failing those, what it observed. Each
+  is listed above the calculator with where the paper gives it. The AI is told
+  to use only numbers that are in the paper, every one is checked against what
+  the calculator accepts, and the sample size itself is always worked out by
+  the calculator, never by the AI. Nothing is guessed: a bare 0.3 for a
+  percentage, which could be 0.3% or thirty per cent, is left out, and a
+  significance level is used only with whether it is one- or two-sided where
+  the comparison is made in one direction.
+- A paper's ethics approval and registration are not copied into the plan:
+  approval starts at "not yet submitted" and, for trials and reviews,
+  registration at "planned". Where the student searched the literature is left
+  for them to say.
+- On a plan that already has answers, the student chooses between keeping them
+  and filling only what is unanswered, or replacing them. The import can be
+  undone as a whole, during the visit and across the plan's first save;
+  answers the student has changed since are kept. A plan that is not saved
+  yet cannot be saved while a paper is being read into it, since the first
+  save moves it to a page of its own.
+- For dropdowns the model can only pick options the wizard offers, as with
+  *Draft with AI*.
+- The PDF is sent to the AI for reading and is not stored; the answers drawn
+  from it are saved with the plan. The server logs how long each request took
+  and how many tokens it used, never anything from the document.
+- The upload is not seen by the sign-in middleware, which would hold any
+  request's body in memory before knowing who sent it. Its route checks
+  sign-in, the account, the rate limit and the room for another reading before
+  reading the upload, and reads no more than 20 MB and the plan sent with it.
+  At most two papers are read at once for one person, and 48 MB of documents
+  in all.
+
 ### Final AI review
 
 The student never chats with the AI. After completing the steps, they submit on
@@ -231,11 +292,12 @@ runs three kinds of check:
   report — so name your own tenant if you can. Someone who is already an
   administrator stays one.
 - **AI requests are limited per user**, administrators included: 40 drafts in
-  10 minutes and 400 a day, 20 reviews an hour and 60 a day, and the same for
-  protocols. Over a limit the wizard says when to try again; asking again while
-  a review or protocol is already running is not counted. These cap what one
-  account can spend, not what the site spends in total: set a monthly spend
-  limit in the Anthropic Console for that.
+  10 minutes and 400 a day, 20 reviews an hour and 60 a day, the same for
+  protocols, and 6 papers read in 10 minutes and 30 a day. Over a limit the
+  wizard says when to try again; asking again while a review or protocol is
+  already running is not counted. These cap what one account can spend, not
+  what the site spends in total: set a monthly spend limit in the Anthropic
+  Console for that.
 
 The limits are counted in the server's memory, which suits the single instance
 SciPlan runs as: they start again when the server restarts, and would need a
@@ -396,7 +458,7 @@ prisma/schema.prisma      User / Account / Session / Plan models
 scripts/                  Python scripts that regenerate the statistical reference values
 src/auth.ts               Auth.js config (Google, Microsoft, built-in administrator)
 src/auth.config.ts        Edge-safe auth config (used by the middleware)
-src/middleware.ts         Gates every route behind sign-in
+src/middleware.ts         Gates every route behind sign-in (the paper upload checks it itself)
 src/lib/admin.ts          Who is an administrator, and how long the built-in one's session lasts
 src/lib/adminPassword.ts  When the built-in administrator is switched on; the password check
 src/lib/rateLimit.ts      In-memory rate limiter
@@ -409,6 +471,10 @@ src/lib/journey.ts        What each stop's sketch reads from the plan (no React)
 src/lib/planText.ts       The plan as text for the AI, and the fingerprints that detect edits
 src/lib/designPrompts.ts  Review checklist and protocol outline for each kind of study
 src/lib/anthropic.ts      Claude client + system prompts
+src/lib/paperImport.ts    Starting from a paper: what is asked, and how a reading goes into the plan
+src/lib/paperPrompts.ts   The requests made about a paper, word for word
+src/lib/paperReader.ts    The order of those requests, and what becomes of the replies
+src/lib/paperCalc.ts      The calculator's inputs as questions; the paper's numbers checked and applied
 src/lib/aiJobs.ts         Runs the review and the protocol; turns failures into usable messages
 src/lib/planStore.ts      Locked reads and writes of a stored plan
 src/app/signin            Sign-in page (OAuth + admin login)
@@ -417,9 +483,11 @@ src/app/api/admin/users   Admin user management API
 src/app/api/plans/[id]/finalize   Final AI review/finalization endpoint
 src/app/api/plans/[id]/protocol   Full study-protocol generation
 src/app/api/ai/fill       Draft one answer, or a whole section
+src/app/api/ai/import     Read an uploaded paper (PDF) and answer the wizard from it
 src/app/api/plans         Save / load / delete plans (per user)
 src/components/Wizard.tsx  The step wizard + final review (client)
 src/components/SampleSizePlanner.tsx  The sample-size and feasibility section (client)
+src/components/PaperImport.tsx  The upload panel, and the note that follows an import (client)
 src/components/journey/   The route map, stage banners and emblems, and one sketch per stop
 ```
 

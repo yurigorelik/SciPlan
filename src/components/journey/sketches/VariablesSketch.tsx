@@ -102,7 +102,7 @@ export default function VariablesSketch({ plan }: { plan: PlanReader }) {
                 } ${confounders.length ? "border-step-ink" : "border-dashed border-step-mid"}`}
               >
                 <span className="block font-mono text-[9px] uppercase leading-tight tracking-label text-slate-500">
-                  {plan.ctx.design?.randomized ? "Baseline factors" : "Confounders"}
+                  {plan.ctx.randomized ? "Baseline factors" : "Confounders"}
                 </span>
                 {confounders.length ? (
                   <span className="mt-1.5 block space-y-1">

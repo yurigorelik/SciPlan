@@ -30,6 +30,13 @@ export type QuestionKind =
 export interface PlanContext {
   design: DesignInfo | null;
   family: DesignFamily | null;
+  /**
+   * Whether participants are allocated at random. The design decides, except
+   * for a pilot or feasibility study, which may be randomized or not: its
+   * randomization answer decides. Null until the plan says, which is the case
+   * for a pilot not yet decided or a plan with no design yet.
+   */
+  randomized: boolean | null;
   question: QuestionKind | null;
   /** Primary outcome type as chosen ("Binary", "Continuous", …), or "". */
   outcomeType: string;
@@ -76,7 +83,22 @@ const is = (c: PlanContext, ...families: DesignFamily[]) =>
 const unknown = (c: PlanContext) => c.design === null;
 /** The investigators give an intervention. */
 const interventional = (c: PlanContext) => !!c.design?.interventional;
-const randomized = (c: PlanContext) => !!c.design?.randomized;
+/** Participants are allocated at random (a pilot only once the plan says so). */
+const randomized = (c: PlanContext) => c.randomized === true;
+
+/**
+ * The ways of allocating at random that the wizard offers. Minimization is one
+ * of them: a trial allocated by it is reported as randomized, and its
+ * allocation has to be concealed all the same.
+ */
+const RANDOMIZATION_METHODS = [
+  "Simple randomization",
+  "Block randomization (permuted blocks)",
+  "Stratified block randomization",
+  "Minimization",
+];
+/** A pilot's answer that it gives the intervention to everyone. */
+const NOT_RANDOMIZED = "Not randomized (single group)";
 /** Numbers are collected and analyzed (everything except purely qualitative work). */
 const quantitative = (c: PlanContext) => !is(c, "qualitative");
 /** People are studied directly, rather than published studies. */
@@ -378,28 +400,12 @@ export const STEPS: StepDef[] = [
         key: "randomization",
         label: "Randomization method",
         type: "select",
-        options: [
-          "Simple randomization",
-          "Block randomization (permuted blocks)",
-          "Stratified block randomization",
-          "Minimization",
-          "Not yet decided",
-        ],
+        options: [...RANDOMIZATION_METHODS, "Not yet decided"],
         help: "Stratifying by one or two strong predictors of the outcome (and by site) keeps the groups balanced.",
+        // A pilot may be randomized or not, and this is where it says which.
         showIf: (c) => randomized(c) || is(c, "pilot"),
         adapt: (c) =>
-          is(c, "pilot")
-            ? {
-                options: [
-                  "Simple randomization",
-                  "Block randomization (permuted blocks)",
-                  "Stratified block randomization",
-                  "Minimization",
-                  "Not randomized (single group)",
-                  "Not yet decided",
-                ],
-              }
-            : null,
+          is(c, "pilot") ? { options: [...RANDOMIZATION_METHODS, NOT_RANDOMIZED, "Not yet decided"] } : null,
       },
       {
         key: "concealment",
@@ -1304,6 +1310,32 @@ export const REVIEW_STEP = {
 
 export type FieldValue = string | string[];
 
+/** Whether an answer read from an uploaded paper was stated there, or proposed because it was silent. */
+export type AnswerBasis = "paper" | "suggested";
+
+/** One number the sample-size calculator was given from an uploaded paper. */
+export interface PaperCalcItem {
+  key: string;
+  /** An input of the calculation itself, or one of the study settings. */
+  scope: "input" | "setting";
+  label: string;
+  /** The value as it was put into the calculator. */
+  value: string;
+  /** The value as a reader would write it: "30%", "0.75", "Two-sided". */
+  shown: string;
+  /** Where the paper gives it, in the AI's words. */
+  from: string;
+}
+
+/** The calculator inputs taken from an uploaded paper that have not been checked yet. */
+export interface PaperCalcNote {
+  /** The calculation they belong to. */
+  method: string;
+  items: PaperCalcItem[];
+  /** The paper they were found in, as a short citation. */
+  source?: string;
+}
+
 export type FinalizeStatus = "idle" | "processing" | "done" | "error";
 
 /**
@@ -1329,6 +1361,12 @@ export type PlanData = {
   skippedSteps?: string[];
   // stepId -> questions the student added themselves.
   customFields?: Record<string, CustomFieldDef[]>;
+  // A plan started from an uploaded paper: the paper, the answers taken from
+  // it that the student has not yet checked ("<stepId>:<fieldKey>"), and the
+  // numbers it gave the sample-size calculator.
+  paperSource?: string;
+  paperMarks?: Record<string, AnswerBasis>;
+  paperCalc?: PaperCalcNote;
   // The sample-size calculation and the feasibility check, as typed.
   calc?: CalcState;
   feasibility?: FeasibilityState;
@@ -1384,7 +1422,61 @@ export function asPlanData(value: unknown): PlanData {
   const plan = { ...emptyPlan(), ...v };
   if (!plan.answers || typeof plan.answers !== "object") plan.answers = {};
   if (typeof plan.title !== "string") plan.title = emptyPlan().title;
+  // What reading a paper leaves in a plan is shown as text throughout the
+  // wizard. Anything else stored under these names is dropped, so that it
+  // cannot keep the plan from opening.
+  if (plan.paperSource !== undefined) {
+    if (typeof plan.paperSource === "string") plan.paperSource = plan.paperSource.slice(0, MAX_SOURCE_CHARS);
+    else delete plan.paperSource;
+  }
+  if (plan.paperMarks !== undefined) plan.paperMarks = asPaperMarks(plan.paperMarks);
+  if (plan.paperCalc !== undefined) {
+    const note = asPaperCalcNote(plan.paperCalc);
+    if (note) plan.paperCalc = note;
+    else delete plan.paperCalc;
+  }
   return plan;
+}
+
+/** The longest citation of a paper that is kept, in characters. */
+export const MAX_SOURCE_CHARS = 600;
+
+/** Marks as they are safe to use: answers by "<stepId>:<fieldKey>", each from the paper or suggested. */
+function asPaperMarks(value: unknown): Record<string, AnswerBasis> {
+  const out: Record<string, AnswerBasis> = {};
+  if (!value || typeof value !== "object" || Array.isArray(value)) return out;
+  for (const [token, basis] of Object.entries(value).slice(0, 2000)) {
+    if (basis === "paper" || basis === "suggested") out[token] = basis;
+  }
+  return out;
+}
+
+const text = (v: unknown, max: number) => (typeof v === "string" ? v.slice(0, max) : "");
+
+/** The list of a paper's numbers as it is safe to store and to show: plain strings, bounded. */
+export function asPaperCalcItems(items: unknown): PaperCalcItem[] {
+  if (!Array.isArray(items)) return [];
+  return items
+    .filter((i) => i && typeof i === "object" && typeof i.key === "string" && typeof i.value === "string")
+    .slice(0, 40)
+    .map((i) => ({
+      key: text(i.key, 40),
+      scope: i.scope === "setting" ? "setting" : "input",
+      label: text(i.label, 160),
+      value: text(i.value, 80),
+      shown: text(i.shown, 160),
+      from: text(i.from, 240),
+    }));
+}
+
+/** The note of a paper's numbers in the calculator as it is safe to use, or null if it holds none. */
+export function asPaperCalcNote(value: unknown): PaperCalcNote | null {
+  if (!value || typeof value !== "object") return null;
+  const v = value as { method?: unknown; items?: unknown; source?: unknown };
+  const items = asPaperCalcItems(v.items);
+  if (typeof v.method !== "string" || !items.length) return null;
+  const source = text(v.source, MAX_SOURCE_CHARS);
+  return { method: v.method.slice(0, 40), items, ...(source ? { source } : {}) };
 }
 
 /** Is this whole section skipped? */
@@ -1419,6 +1511,15 @@ function questionKind(answer: string): QuestionKind | null {
   return null;
 }
 
+/** Whether participants are allocated at random, as PlanContext.randomized describes. */
+function allocatedAtRandom(data: PlanData, design: DesignInfo | null): boolean | null {
+  if (!design) return null;
+  if (design.family !== "pilot") return design.randomized;
+  const answer = planAnswer(data, "design", "randomization");
+  if (RANDOMIZATION_METHODS.includes(answer)) return true;
+  return answer === NOT_RANDOMIZED ? false : null;
+}
+
 /** What the plan says so far about the kind of study being planned. */
 export function planContext(data: PlanData): PlanContext {
   const design = designInfo(planAnswer(data, "design", "design"));
@@ -1426,6 +1527,7 @@ export function planContext(data: PlanData): PlanContext {
   return {
     design,
     family: design?.family ?? null,
+    randomized: allocatedAtRandom(data, design),
     question: questionKind(planAnswer(data, "question", "questionType")),
     outcomeType: planAnswer(data, "definitions", "primaryOutcomeType"),
     exposureType: planAnswer(data, "definitions", "exposureType"),

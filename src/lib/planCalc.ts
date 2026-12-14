@@ -320,7 +320,7 @@ export function suggestMethod(data: PlanData): Suggestion {
     }
     // In a trial with several arms, each intervention is usually compared with
     // the control; elsewhere a single overall test across the groups is the norm.
-    if (exposure === "categorical" && outcome === "continuous" && !c.design?.randomized) {
+    if (exposure === "categorical" && outcome === "continuous" && !c.randomized) {
       notes.push(
         "This sizes one overall test of whether the groups differ at all. If what matters is each group against a reference group, choose “Two groups — a measured outcome (means)” and set the number of groups under “Study settings”.",
       );
@@ -367,7 +367,7 @@ export function suggestMethod(data: PlanData): Suggestion {
           "A factorial trial is usually sized for each main comparison separately, as a two-group trial, on the assumption that the interventions do not interact. Detecting an interaction of the same size needs about four times as many participants.",
         );
       }
-      if (!c.design.randomized) {
+      if (!c.randomized) {
         notes.push(
           "Without randomization the groups will differ at the start. Adjusting for those differences costs precision, so treat the calculated number as a minimum.",
         );
